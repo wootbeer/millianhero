@@ -40,5 +40,7 @@
   HUD Ratio allows (Original keeps it in the 4:3 area).
 
 ### Fixed
+- A crash in the story scene that opens a new area (the Bomber Marine
+  briefing): loading its data dropped its code, loaded just before.
 - Crackling audio: the game kept only a few milliseconds of sound queued,
   less than the sound device takes at a time, so it played short gaps.

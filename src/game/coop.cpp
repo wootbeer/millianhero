@@ -57,6 +57,8 @@ extern "C" void jp_func_800237E4(uint8_t* rdram, recomp_context* ctx);
 extern "C" void us_func_8007E454(uint8_t* rdram, recomp_context* ctx); // the bombs' update (objects 2 to 5)
 extern "C" void jp_func_8007E534(uint8_t* rdram, recomp_context* ctx);
 extern "C" void us_func_8006E1B4(uint8_t* rdram, recomp_context* ctx); // an object's shadow
+extern "C" void us_func_80069AD8(uint8_t* rdram, recomp_context* ctx); // the stage is cleared (by an exit)
+extern "C" void jp_func_80069BB8(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_8006E294(uint8_t* rdram, recomp_context* ctx);
 
 namespace {
@@ -107,7 +109,7 @@ namespace {
     // One version's places (USA from the decomp's names; Japanese by the code
     // that uses them).
     struct Places {
-        GameFunc update, draw, draw2, respawn, free_object, collide, damage, bombs, shadow;
+        GameFunc update, draw, draw2, respawn, free_object, collide, damage, bombs, shadow, clear;
         // The player's own state. Not the heap: each player's model and
         // animation instances are its own allocations.
         Range state[13];
@@ -120,7 +122,7 @@ namespace {
 
     const Places us_places = {
         us_func_80087994, us_func_80087C58, us_func_80087D70, us_func_80088694, us_func_8001A928,
-        us_func_80021BCC, us_func_800239E4, us_func_8007E454, us_func_8006E1B4,
+        us_func_80021BCC, us_func_800239E4, us_func_8007E454, us_func_8006E1B4, us_func_80069AD8,
         {
             { 0x80154150, 2 * 0x150 }, // gObjects[0..1]
             { 0x8016523F, 2 },         // bomb and fire power
@@ -143,7 +145,7 @@ namespace {
     };
     const Places jp_places = {
         jp_func_80087A24, jp_func_80087CE8, jp_func_80087E00, jp_func_80088638, jp_func_8001A728,
-        jp_func_800219CC, jp_func_800237E4, jp_func_8007E534, jp_func_8006E294,
+        jp_func_800219CC, jp_func_800237E4, jp_func_8007E534, jp_func_8006E294, jp_func_80069BB8,
         {
             { 0x80154150, 2 * 0x150 },
             { 0x80165239, 2 },
@@ -512,6 +514,29 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
     }
     p2.updates++;
 
+    // BMH_DEBUG_CLEAR=<updates>[:2]: a test clears the stage by its first
+    // exit after that many of the stage's updates, as player 2 with ":2".
+    static const auto debug_clear = [] {
+        std::pair<int, bool> ret{ 0, false };
+        if (const char* v = std::getenv("BMH_DEBUG_CLEAR"); v != nullptr) {
+            ret.first = std::atoi(v);
+            ret.second = std::strstr(v, ":2") != nullptr;
+        }
+        return ret;
+    }();
+    if (debug_clear.first > 0 && p2.updates == debug_clear.first && byte_at(rdram, at->exit_reason) == 0) {
+        auto clear = [&] {
+            ctx->r4 = 0;
+            ctx->r5 = 1;
+            at->clear(rdram, ctx);
+        };
+        log(debug_clear.second && live() ? "clears the stage (test)" : "sees player 1 clear the stage (test)");
+        if (debug_clear.second && live()) {
+            as_player2(rdram, *at, p2.state, clear);
+        } else {
+            clear();
+        }
+    }
     if (takeover_requested.exchange(false) && live()) {
         take_over(rdram, ctx, *at);
         return;

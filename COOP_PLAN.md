@@ -72,8 +72,10 @@ runs (Shared).
    versions.
 2. Done: player 2's own bombs, damage and deaths, Co-op Health (Shared or
    Separate) and Co-op Friendly Fire, and player 2's HUD rows, with the HUD
-   at the window's edges in widescreen. Still to check: items player 2
-   picks up, stage clear and game over.
+   at the window's edges in widescreen. Stage clear checked: player 2
+   reaching the exit clears the stage, and joins again in the next one,
+   in the flying stages too (online, USA). Still to check: items player 2
+   picks up and game over.
 3. Done: Player 1 Color and Player 2 Color (Co-op tab). The model's parts
    take their 16-color palettes from segments the player's draw sets; after
    each player's draw, the palettes its parts load are copied into the
@@ -124,5 +126,8 @@ runs (Shared).
    player 1's place (the camera and the HUD's first row) in their color. The
    joiner leaving: player 2's Bomberman leaves the host's game.
 
-Still to check: items player 2 picks up, stage clear and game over (also
-online), other forms (vehicles), and the Co-op tab's look.
+Checked online (USA): player 2 clears a stage (BMH_DEBUG_CLEAR=<updates>:2,
+a test hook) and joins again in the next, in the flying stages too, with
+both games the same through two stages, the scenes and the maps between.
+Still to check: items player 2 picks up and game over (also online), the
+other vehicles, and the Co-op tab's look.

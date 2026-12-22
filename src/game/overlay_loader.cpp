@@ -19,19 +19,10 @@
 
 extern "C" void load_overlays(uint32_t rom, int32_t ram_addr, uint32_t size);
 extern "C" void unload_overlays(int32_t ram_addr, uint32_t size);
+extern "C" void unload_overlapping_overlays(int32_t ram_addr, uint32_t size);
 
 namespace {
     bool startup_cleanup_done = false;
-
-    // Overlays share these areas; each version's largest fits in the span.
-    struct Area {
-        int32_t start;
-        uint32_t size;
-    };
-    constexpr Area overlay_areas[] = {
-        { (int32_t)0x80280000u, 0x10000 },
-        { (int32_t)0x8032E000u, 0x20000 },
-    };
 }
 
 extern "C" void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, uint32_t size) {
@@ -55,12 +46,11 @@ extern "C" void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, ui
         startup_cleanup_done = true;
     }
 
-    // Overlays sharing an area can be larger than this one: unload the whole
-    // area, so no old section is only partly unloaded.
-    for (const Area& area : overlay_areas) {
-        if (ram >= area.start && (uint32_t)(ram - area.start) < area.size) {
-            unload_overlays(area.start, area.size);
-        }
-    }
+    // What this copy overwrites is gone: every code section it touches is
+    // unloaded, whole (N64ModernRuntime 0008). Only those: an area can hold
+    // a segment's code and, beside it, another load (the intro's code at
+    // 0x80330000 and its data at 0x8033C000), and unloading the whole area
+    // dropped the code still running.
+    unload_overlapping_overlays(ram, size);
     load_overlays(rom, ram, size);
 }

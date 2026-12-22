@@ -73,8 +73,12 @@ namespace {
     }
 
     // Left out too: what the renderer writes back into RDRAM on its own time,
-    // the two framebuffers (0x80200000 on), which aren't the game's own state.
+    // which isn't the game's own state: the depth buffer (320 x 240 16-bit
+    // values right below the framebuffers, in both versions) and the two
+    // framebuffers (0x80200000 on). Hashing the depth buffer made a
+    // one-frame false desync now and then.
     constexpr uint32_t kSkipped[][2] = {
+        { 0x801DA800, 0x80200000 },
         { 0x80200000, 0x8024B000 },
     };
 

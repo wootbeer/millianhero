@@ -1,0 +1,36 @@
+--- a/librecomp/include/librecomp/overlays.hpp
++++ b/librecomp/include/librecomp/overlays.hpp
+@@ -63,5 +63,8 @@
+ 
+ extern "C" void load_overlays(uint32_t rom, int32_t ram_addr, uint32_t size);
+ extern "C" void unload_overlays(int32_t ram_addr, uint32_t size);
++// Unloads every section that shares a byte with the range, each one whole
++// (a section only partly covered is unloaded too, not an error).
++extern "C" void unload_overlapping_overlays(int32_t ram_addr, uint32_t size);
+ 
+ #endif
+--- a/librecomp/src/overlays.cpp
++++ b/librecomp/src/overlays.cpp
+@@ -271,6 +271,22 @@
+     }
+ }
+ 
++extern "C" void unload_overlapping_overlays(int32_t ram_addr, uint32_t size) {
++    for (auto it = loaded_sections.begin(); it != loaded_sections.end();) {
++        const auto& section = sections_info.code_sections[it->section_table_index];
++        const int64_t start = it->loaded_ram_addr, end = start + section.size;
++        if ((int64_t)ram_addr < end && (int64_t)ram_addr + size > start) {
++            for (size_t func_index = 0; func_index < section.num_funcs; func_index++) {
++                func_map.erase(section.funcs[func_index].offset + it->loaded_ram_addr);
++            }
++            section_addresses[section.index] = section.ram_addr;
++            it = loaded_sections.erase(it);
++            continue;
++        }
++        ++it;
++    }
++}
++
+ void recomp::overlays::init_overlays() {
+     func_map.clear();
+     section_addresses = (int32_t *)calloc(sections_info.total_num_sections, sizeof(int32_t));
