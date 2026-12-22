@@ -181,9 +181,18 @@ reads the USA ROM installed beside the Japanese one and, as the Japanese
 version loads each file in its table, puts the USA version's file in its
 place. Checked so far: the file select's labels show in English and the game
 plays on into a stage; the swapped scene file loads before each scene with
-no crash. Still to check: the area select, the cutscenes' text and the
-intro's strings (which are in the code segment), then a real option on the
-launcher or the General tab.
+no crash.
+
+Found next: the file select's message box shows broken characters with the
+swap on. Its string is still the Japanese version's (held with the code: the
+game segment, or the file select's overlay at 0x80330000, which can't be
+swapped whole), drawn with the USA font the title's file now brings. Strings
+held with the code need their own replacement: where the Japanese version
+draws a string, the USA version's matching string instead, from the two
+versions' string tables matched up (the way the cheats' addresses were
+matched, through twin functions). Still to check: the area select, the
+cutscenes' text and the intro's strings, then a real option on the launcher
+or the General tab.
 
 What was found first:
 
