@@ -156,9 +156,17 @@ namespace {
                 e.jp = { { "811775F4", "01F4" }, { "811775F4", "03E8" }, { "811775F4", "270F" } };
                 ret.push_back(e);
             }
-            ret.push_back(toggle_hack("moon_jump", "Moon Jump", "Hold L to rise, let go to land.",
-                { "D005A455", "0020", "81154178", "41CB", "D005A455", "0020", "D0154154", "0000", "80154154", "0040" },
-                { "D005A2F5", "0020", "81154178", "41CB", "D005A2F5", "0020", "D0154154", "0000", "80154154", "0040" }));
+            // The GameShark codes test the controller's bytes in libultra's PIF
+            // RAM buffer (USA D005A455, Japan D005A2F5), which the runtime
+            // never fills: it hands the game its controller data directly.
+            // These test the game's own copy of player 1's buttons instead
+            // (gContCurrButton, 8016E290 in both versions; L is 0020).
+            ret.push_back(toggle_hack("moon_jump", "Moon Jump",
+                "Hold L to rise, let go to land.<br/><br/>The GameShark code tests the controller at "
+                "<b>D005A455</b> (Japan <b>D005A2F5</b>), which this port doesn't fill; the codes below test "
+                "the game's own copy of the buttons.",
+                { "D016E291", "0020", "81154178", "41CB", "D016E291", "0020", "D0154154", "0000", "80154154", "0040" },
+                { "D016E291", "0020", "81154178", "41CB", "D016E291", "0020", "D0154154", "0000", "80154154", "0040" }));
             ret.push_back(toggle_hack("slower_gameplay", "Slower Gameplay", "Slows the game down.",
                 { "8016527F", "0003" }, {}, true));
             ret.push_back(toggle_hack("debug_mode", "Debug Mode",

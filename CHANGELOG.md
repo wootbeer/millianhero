@@ -40,6 +40,11 @@
   HUD Ratio allows (Original keeps it in the 4:3 area).
 
 ### Fixed
+- Hacks: Moon Jump did nothing. Its GameShark code tests the controller's
+  bytes in a buffer this port never fills; it now tests the game's own copy
+  of the buttons, in both versions. The Japanese codes for Debug Mode, Debug
+  Display, Sound Display, Levitate and High Jump were checked against the
+  matching Japanese code.
 - Co-op tab: each Custom Hue slider shows only while that player's color is
   Custom.
 - Co-op: when a Power Gear changes player 1's form mid-stage, player 2

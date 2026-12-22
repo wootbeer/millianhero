@@ -760,9 +760,9 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
             std::memcpy(&f, &v, 4);
             return f;
         };
-        const float p2x = p2f(player_object), p2z = p2f(player_object + 8);
-        std::fprintf(stderr, "[BMH COOP] at update %d: player 1 %.3f %.3f, player 2 %.3f %.3f\n", p2.updates,
-            readf(rdram, player_object), readf(rdram, player_object + 8), p2x, p2z);
+        std::fprintf(stderr, "[BMH COOP] at update %d: player 1 %.1f %.1f %.1f, player 2 %.1f %.1f %.1f\n", p2.updates,
+            readf(rdram, player_object), readf(rdram, player_object + 4), readf(rdram, player_object + 8),
+            p2f(player_object), p2f(player_object + 4), p2f(player_object + 8));
     }
     if (bmh::debug_log_enabled()) {
         static int last_health = -1;
