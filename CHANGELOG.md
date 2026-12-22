@@ -40,6 +40,8 @@
   HUD Ratio allows (Original keeps it in the 4:3 area).
 
 ### Fixed
+- Co-op: when a Power Gear changes player 1's form mid-stage, player 2
+  changes with them, coming back beside player 1.
 - Co-op: player 2 couldn't pick up items (or touch objects) that were
   already touching another object, such as items side by side.
 - Hacks: Test Map crashed when the file was past Planet 1's first area, and

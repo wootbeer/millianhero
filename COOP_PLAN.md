@@ -146,5 +146,8 @@ and a game over (BMH_DEBUG_DIE=<updates>), its Continue and the way back
 to the stage, the same on both; and player 2 knocked out and back
 mid-stage with player 1's keys and special bombs kept; and player 2
 picking up items (the Test Map's All Items map, BMH_DEBUG_COOP_POS logs
-what it touches). Still to check: the other vehicles, and the Co-op tab's
-look.
+what it touches); and the vehicle stages: player 2 joins in each form
+(18 levels checked online with BMH_DEBUG_LEVEL, all in sync), and when a
+Power Gear changes the form mid-stage player 2 comes back beside player 1
+in the new one, so it never runs on another form's code (BMH_DEBUG_FORM,
+a USA test hook). Still to check: the Co-op tab's look.

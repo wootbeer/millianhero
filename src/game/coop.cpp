@@ -61,6 +61,7 @@ extern "C" void jp_func_8007E534(uint8_t* rdram, recomp_context* ctx);
 extern "C" void us_func_8006E1B4(uint8_t* rdram, recomp_context* ctx); // an object's shadow
 extern "C" void us_func_80069AD8(uint8_t* rdram, recomp_context* ctx); // the stage is cleared (by an exit)
 extern "C" void jp_func_80069BB8(uint8_t* rdram, recomp_context* ctx);
+extern "C" void us_func_80088A88(uint8_t* rdram, recomp_context* ctx); // the player's form changes (USA, for a test)
 extern "C" void jp_func_8006E294(uint8_t* rdram, recomp_context* ctx);
 
 namespace {
@@ -123,6 +124,7 @@ namespace {
         // What the respawn resets that's the stage's: the keys (s8), and the
         // three story items (s8 each). At most 3 bytes each.
         Range stage_kept[2];
+        uint32_t form;        // s8: the player's form, which vehicle (0: on foot)
     };
 
     const Places us_places = {
@@ -152,6 +154,7 @@ namespace {
         0x801765EC, 0x8016E15C, 0x801765F4,
         0x8016E3CC, 0x801779F8,
         { { 0x80165242, 1 }, { 0x80165246, 3 } },
+        0x8016523E,
     };
     const Places jp_places = {
         jp_func_80087A24, jp_func_80087CE8, jp_func_80087E00, jp_func_80088638, jp_func_8001A728,
@@ -177,6 +180,7 @@ namespace {
         0x801765E4, 0x8016E15C, 0x801765EC,
         0x8016E3D0, 0x801779F0,
         { { 0x8016523C, 1 }, { 0x80165240, 3 } },
+        0x80165238,
     };
 
     // The game's per-port controller arrays (UpdateControllers), the same in both.
@@ -344,6 +348,7 @@ namespace {
         Status status = Status::Out;
         int updates = 0; // in this stage
         int down_updates = 0;
+        uint8_t form = 0; // the player's form (vehicle) it joined in
         Snapshot state;
         bool bombs[bomb_count] = {}; // the bombs player 2 made
         bool blasts[blast_count] = {}; // and their blasts
@@ -466,10 +471,12 @@ namespace {
         }
         p1.load(rdram, at);
         p2.status = Status::Live;
+        p2.form = byte_at(rdram, at.form);
         log(beside_player1 ? "is back" : "joins");
         if (bmh::debug_log_enabled() && &at == &us_places) {
-            std::fprintf(stderr, "[BMH COOP] after the join: player 1's bomb type %d, keys %d; player 2's bomb type %d\n",
-                byte_at(rdram, 0x80165250), byte_at(rdram, 0x80165242), *p2.state.at_addr(at, 0x80165250));
+            std::fprintf(stderr, "[BMH COOP] after the join: player 1's bomb type %d, keys %d; player 2's bomb type %d; level %d, form %d\n",
+                byte_at(rdram, 0x80165250), byte_at(rdram, 0x80165242), *p2.state.at_addr(at, 0x80165250),
+                (int)read32(rdram, 0x8016E428), byte_at(rdram, 0x8016523E));
         }
     }
 
@@ -659,6 +666,20 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
         leave(rdram, ctx, *at, Status::Down);
         return;
     }
+    // BMH_DEBUG_FORM=<updates>:<form>: a test changes player 1's form after
+    // that many of the stage's updates, as a Power Gear does (USA).
+    static const std::pair<int, int> debug_form = [] {
+        std::pair<int, int> ret{ 0, 0 };
+        if (const char* v = std::getenv("BMH_DEBUG_FORM"); v != nullptr && std::strchr(v, ':') != nullptr) {
+            ret = { std::atoi(v), std::atoi(std::strchr(v, ':') + 1) };
+        }
+        return ret;
+    }();
+    if (debug_form.first > 0 && p2.updates == debug_form.first && at == &us_places) {
+        log("sees player 1 change form (test)");
+        ctx->r4 = debug_form.second;
+        us_func_80088A88(rdram, ctx);
+    }
     if (takeover_requested.exchange(false) && live()) {
         take_over(rdram, ctx, *at);
         return;
@@ -695,6 +716,17 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
             return;
         case Status::Live:
             break;
+    }
+
+    // A Power Gear (or the like) changed the form mid-stage (func_80088A88):
+    // its vehicle's code is loaded for both, and player 1 is made into it.
+    // Player 2 comes back beside player 1 in it (the respawn sets the form's
+    // vehicle up), so the two never run on another form's code.
+    if (byte_at(rdram, at->form) != p2.form) {
+        log("changes form with player 1");
+        leave(rdram, ctx, *at, Status::Out);
+        join(rdram, ctx, *at, true);
+        return;
     }
 
     // The player's death ends the stage (func_80069A54(1, 0) at the end of

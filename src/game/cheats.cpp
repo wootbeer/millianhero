@@ -389,6 +389,16 @@ extern "C" void bmh_cheat_level_chosen(uint8_t* rdram, uint32_t level) {
         }
         return all.size();
     }();
+    // BMH_DEBUG_LEVEL=<id>: a test enters that level instead (gCurrentLevel,
+    // the decomp's MAP_ numbers).
+    static const int debug_level = [] {
+        const char* v = std::getenv("BMH_DEBUG_LEVEL");
+        return v != nullptr && v[0] != '\0' ? std::atoi(v) : -1;
+    }();
+    if (debug_level >= 0) {
+        MEM_W(0, (gpr)(int32_t)level) = debug_level;
+        return;
+    }
     if (test_map >= entries().size()) {
         return;
     }
