@@ -1,0 +1,36 @@
+From: millianhero
+Subject: Let each game register its own code sections when it starts
+
+A project with several versions of a game, each recompiled separately, has a
+section table per version, with overlapping ROM addresses; only the started
+version's may be registered, and that has to happen before init() sets them up.
+
+diff --git a/librecomp/include/librecomp/game.hpp b/librecomp/include/librecomp/game.hpp
+index 03ac9da..6db4e36 100644
+--- a/librecomp/include/librecomp/game.hpp
++++ b/librecomp/include/librecomp/game.hpp
+@@ -33,6 +33,10 @@ namespace recomp {
+ 
+         gpr entrypoint_address;
+         void (*entrypoint)(uint8_t* rdram, recomp_context* context) = nullptr;
++        // Called when this game starts, before the runtime sets up its code sections: a
++        // project with several versions, each with its own recompiled code, registers
++        // the version's sections here (recomp::overlays::register_overlays).
++        void (*register_code)() = nullptr;
+ 
+         void (*thread_create_callback)(uint8_t* rdram, recomp_context* context) = nullptr;
+ 
+diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
+index 353c3ea..b572cdd 100644
+--- a/librecomp/src/recomp.cpp
++++ b/librecomp/src/recomp.cpp
+@@ -723,6 +723,9 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+                 auto find_it = game_roms.find(current_game.value());
+                 const recomp::GameEntry& game_entry = find_it->second;
+ 
++                if (game_entry.register_code) {
++                    game_entry.register_code();
++                }
+                 init(rdram, context, game_entry.entrypoint_address);
+                 if (game_entry.on_init_callback) {
+                     game_entry.on_init_callback(rdram, context);

@@ -1,0 +1,46 @@
+# N64Recomp config for Bomberman Hero: Mirian Oujo o Sukue! (Japan).
+# See bmh.us.toml; the same hooks, at this version's addresses.
+
+[input]
+entrypoint = 0x80000400
+output_func_path = "RecompiledFuncs/jp"
+rom_file_path = "Bomberman Hero - Mirian Oujo o Sukue! (Japan).z64"
+symbols_file_path = "BMHSyms/bmh.jp.syms.toml"
+
+[patches]
+
+# --- Code segments ----------------------------------------------------------
+[[patches.hook]]
+func = "jp_func_80000670"
+before_vram = 0x800007A0
+text = "bmh_segment_loaded(rdram, MEM_W(0x58, ctx->r29), MEM_W(0x5C, ctx->r29), MEM_W(0x60, ctx->r29)); // bmh: register loaded segment"
+
+# --- Frame swap ---------------------------------------------------------------
+# jp_func_800023E4 hands a finished frame to osViSwapBuffer once a frame. Run the
+# menus' and mods' per-frame UI callbacks there, before the framebuffer
+# pointer is loaded.
+[[patches.hook]]
+func = "jp_func_800023E4"
+before_vram = 0x80002490
+text = "bmh_frame_swap(rdram, ctx); // bmh: per-frame UI"
+
+# --- Serial interface status ----------------------------------------------------
+# jp_func_8001ECB0 reads the SI status register (0xA4800018) and returns its busy bits;
+# the game waits on it before talking to the controllers. There's no such
+# register here, and the runtime's SI is never busy: read 0 (or $v0, $zero, $zero).
+[[patches.instruction]]
+func = "jp_func_8001ECB0"
+vram = 0x8001ECB4
+value = 0x00001025
+
+# --- Audio frame size -----------------------------------------------------------
+# jp_func_8000D870 sizes each audio frame as (frame size - samples the AI still has +
+# 0x50) & ~0xF + 0x10, raised to the minimum frame size if smaller. The AI
+# here can hold more queued audio than an N64's ever does, which makes the size
+# negative, and the minimum check is an unsigned compare (sltu) that a negative
+# size passes: the game then asks for ~2^31 samples. A signed compare (slt)
+# raises it to the minimum, as intended.
+[[patches.instruction]]
+func = "jp_func_8000D870"
+vram = 0x8000D91C
+value = 0x0328082A

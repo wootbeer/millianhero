@@ -1,0 +1,157 @@
+# Status log
+
+How each piece of the port was found and fixed, newest last. PROGRESS.md is
+the short version.
+
+## Round 1: ROM analysis, symbol files, first recompile, project setup
+
+### The versions
+
+The USA (`NBDE`) and Japanese (`NBDJ`) ROMs are 12 MiB each. Their code is
+laid out the same way but differs (text, fixes) and sits at different
+addresses from the first segment on: the Japanese boot segment's BSS starts
+`0x160` bytes earlier, so everything after it moves. They can't share one
+recompiled build the way a translation patch could, so each version is
+recompiled from its own ROM:
+
+- every function gets its version's prefix (`us_func_80001234`,
+  `us_ovl_<ROM>_<VRAM>` for overlays), so both versions link into one
+  program;
+- libultra functions the runtime replaces (N64Recomp's reimplemented and
+  ignored lists) keep their exact names, since the recompiled code calls
+  them by name;
+- the generated `recomp_entrypoint` is renamed per version
+  (`recomp_entrypoint=bmh_us_entrypoint` when compiling that version's code);
+- each version's `recomp_overlays.inl` is included in its own namespace
+  (`src/main/register_overlays.cpp`), and only the running version's section
+  table is registered, through a `register_code` callback on the runtime's
+  GameEntry (`lib-patches/N64ModernRuntime/0003-register-code-per-game.patch`),
+  called before the game starts;
+- each version's `lookup.cpp` is left out of the build: the runtime doesn't
+  use it, and every version's defines the same names.
+
+### Segments
+
+`tools/segments.py` finds every version's code segments from the game's own
+code, so nothing is hand-copied per version:
+
+- the boot segment from the entry code at ROM `0x1000` (its BSS start from the
+  `lui`/`addiu $t0` pair there);
+- the loader (`rom, ram, size`) as the most common target of calls with
+  constant arguments; the game segment and the B overlays are loaded through
+  it with constants, found by constant propagation into each `jal`;
+- the A overlays from the `{start, end}` table the loader is given entries of.
+
+Each segment's text size comes from walking its functions: a function ends
+at `jr $ra` (or `eret`) with no forward branch pending; the walk carries on
+while the next word starts a function (a `jal` target, a stack frame, an empty
+`jr $ra; nop`, or the target of a pointer in the segment) or while there are
+`jal` targets further on. Segments with no code at all (graphics and tables
+loaded by the same loader) come out as data.
+
+The boot segment's code ends before rspboot and the microcodes, and the game
+segment's before its data; checked by disassembling past each end.
+
+50 code segments in the USA version, 49 in the Japanese one (the USA one has
+an extra B overlay).
+
+### Symbols
+
+`tools/gen_syms_toml.py` builds each version's N64Recomp symbol file from:
+
+- spimdisasm's function lists per segment (`tools/run_spimdisasm.py`,
+  `--compiler IDO`);
+- n64sym's libultra names, scanned in the RAM image of the boot and game
+  segments (`tools/ram_image.py`). n64sym also matches the iQue (`osBb`),
+  64DD (`leo`), MusyX and `n_al` signatures, which this game doesn't use, and
+  small functions that match several places: those are dropped.
+
+Two things needed handling for N64Recomp to accept the code:
+
+- `osWritebackDCache` and friends use the `cache` instruction, which N64Recomp
+  can't translate; once n64sym names them, the runtime's versions are used.
+- `__osException` falls through into the rest of the exception handler
+  (`send_mesg` and others, reading cop0 registers N64Recomp doesn't handle).
+  The whole handler is one ignored function.
+
+Result: 5,465 functions in the USA version, 5,457 in the Japanese one, both
+recompiling with no errors.
+
+### Loading code
+
+The loader copies in `0x4000`-byte DMAs, so the runtime, which registers a
+code section only when one DMA covers it, never sees a segment load. A hook
+after the copy loop (`bmh.<version>.toml`) calls
+`src/game/overlay_loader.cpp`, which unloads whatever was in the overlay areas
+and registers the loaded code. On the first call it also drops the sections
+the runtime registered at startup as if they were loaded right after the boot
+segment.
+
+### Audio
+
+The game uses libultra's standard `al` library and its `aspMain` microcode
+(not `n_al`). The microcode text is the same in both versions, `0xE20` bytes
+(it ends with a jump back to the command dispatch). RSPRecomp needs the
+command handlers as extra branch targets: they're the dispatch table in the
+first halfwords of the microcode's data.
+
+### Frame swap
+
+The game hands finished frames to `osViSwapBuffer` from one place
+(`us_func_80002574` / `jp_func_800023E4`). A hook there runs the menus' and
+mods' per-frame UI callbacks.
+
+### Project
+
+Started from this author's Sin and Punishment port (snprecomp): the launcher,
+settings, renderer and runtime fixes (`lib-patches/`), Android build. The
+Sin and Punishment specific parts (widescreen, aiming, second player,
+Spanish voices, extras, its patches library) were removed.
+
+## Round 2: first boot
+
+Both versions now boot and play the intro (tested on Linux with a software
+Vulkan driver; screenshots of the USA and Japanese intros). What it took:
+
+### Libultra functions n64sym missed
+
+When n64sym doesn't name a libultra function, its recompiled copy is used
+instead of the runtime's. That links but does the wrong thing: the copy
+works on the game's own OS data, which nothing updates. Found one at a time,
+each the twin of a function n64sym did name, and added to `EXTRA_NAMES` in
+`tools/gen_syms_toml.py`:
+
+- `osEepromLongRead` (next to `osEepromLongWrite`): the copy hung reading the
+  save.
+- `osViGetNextFramebuffer` (next to `osViGetCurrentFramebuffer`): the game's
+  scheduler holds a graphics task while the next and current framebuffers
+  differ (a swap still pending). The copy read the game's `__osViNext`,
+  never updated, so the scheduler held every task after the first frame: one
+  frame, then black, with the game running on underneath (scenes ending on
+  their timers, audio playing).
+
+The others the link needed (`osMotorStart`, `__osSiGetAccess` and so on) are
+listed there too. The remaining names the runtime replaces and the symbol files
+lack (`osViSetXScale`, `osAiGetStatus`, `osPiGetStatus`, the Flash and Voice
+functions, ...) were checked: this game doesn't link them.
+
+### Hardware reads in game code
+
+- The game reads `SI_STATUS` (`0xA4800018`) itself, outside libultra
+  (`us_func_8001EEB0` / `jp_func_8001ECB0`), which crashes in the recompiled
+  code. An instruction patch in each `bmh.<version>.toml` reads it as 0 (not
+  busy).
+- The audio code's frame size check compares a signed sample count with an
+  unsigned compare, so a negative count passed as a huge one and overran the
+  runtime's audio queue. Patched to a signed compare (`us_func_8000DA70` /
+  `jp_func_8000D870`).
+
+`tools/find_spin_loops.py` lists the loops that poll memory with no OS call;
+the game has none (the ones it lists are bounded library loops and a tree
+search), so no busy-wait hooks are needed.
+
+### Debug log
+
+`BMH_DEBUG_LOG=1` in the environment prints each segment load and a frame count
+(`src/game/debug_log.h`), which showed the stall above: loads carrying on
+with no frames.

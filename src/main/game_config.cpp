@@ -1,0 +1,85 @@
+// Game-specific options on the General tab, and on Android the Touch Controls
+// tab. See include/bmh_config.h.
+#include "bmh_config.h"
+#include "bmh_android.h"
+
+#include "recompui/config.h"
+
+namespace {
+    const std::string rumble_pak_id = "rumble_pak";
+
+    // Looked up by id on each read: the Config& create_general_tab() returns
+    // lives in a container that moves when later tabs are created, so a
+    // pointer kept from it dangles.
+    bool options_added = false;
+}
+
+void bmh::config::add_general_options(recomp::config::Config& general) {
+    options_added = true;
+
+    general.add_bool_option(
+        rumble_pak_id,
+        "Rumble Pak",
+        "Plugs a Rumble Pak into the controller, so the game can vibrate it."
+        "<br/><br/>"
+        "Changing this is like swapping paks: the game notices the next time it checks.",
+        true
+    );
+
+    // Shown on the Controls tab, above the mappings, instead
+    // (lib-patches/RecompFrontend/0002).
+    recompui::config::show_option_on_controls_tab(recompui::config::general::id, recompui::config::general::options::joystick_deadzone);
+}
+
+bool bmh::config::get_rumble_pak() {
+    if (!options_added) {
+        return false;
+    }
+    return std::get<bool>(recompui::config::get_general_config().get_option_value(rumble_pak_id));
+}
+
+#if defined(__ANDROID__)
+// The on-screen buttons (src/android/touch_controls.cpp), which read these through the change
+// callbacks (also run when the saved settings load).
+void bmh::config::add_touch_options(recomp::config::Config& touch) {
+    touch.add_enum_option(
+        "touch_buttons",
+        "On-screen Buttons",
+        "The buttons for playing without a controller: a stick to move, the game's buttons, START "
+        "and MENU."
+        "<br/><br/>"
+        "<b>Auto</b>: shown unless a controller is connected (a handheld's own controls count)."
+        "<br/>"
+        "<b>Always</b>, <b>Never</b>: whether or not one is.",
+        std::vector<recomp::config::ConfigOptionEnumOption>{
+            {(uint32_t)bmh::android::TouchButtons::Auto, "Auto", "Auto"},
+            {(uint32_t)bmh::android::TouchButtons::Always, "Always", "Always"},
+            {(uint32_t)bmh::android::TouchButtons::Never, "Never", "Never"},
+        },
+        bmh::android::TouchButtons::Auto
+    );
+    touch.add_option_change_callback("touch_buttons", [](recomp::config::ConfigValueVariant value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+        bmh::android::set_touch_buttons((bmh::android::TouchButtons)std::get<uint32_t>(value));
+    });
+
+    touch.add_number_option(
+        "touch_size",
+        "Button Size",
+        "The size of the on-screen buttons.",
+        90, 180, 5, 0, true, 100
+    );
+    touch.add_option_change_callback("touch_size", [](recomp::config::ConfigValueVariant value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+        bmh::android::set_touch_size(std::get<double>(value));
+    });
+
+    touch.add_number_option(
+        "touch_opacity",
+        "Button Opacity",
+        "How solid the on-screen buttons are drawn.",
+        30, 100, 5, 0, true, 30
+    );
+    touch.add_option_change_callback("touch_opacity", [](recomp::config::ConfigValueVariant value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+        bmh::android::set_touch_opacity(std::get<double>(value));
+    });
+}
+#endif

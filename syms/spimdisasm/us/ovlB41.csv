@@ -1,0 +1,5 @@
+vrom,address,name,file,length,hash of top bits of words,functions called by this function,non-jal function calls,referenced functions
+0x1EF7F0,0x80330000,func_80330000,,0x13C,1334224a258c06341e76167d37cf51a3,[func_80027464;func_800295C0],[],[]
+0x1EF92C,0x8033013C,func_8033013C,,0x474,1043ab403ff694bea53f23421ea36d76,[func_800295C0;func_800295C0;func_800295C0;func_800295C0;func_800295C0;func_800295C0;func_800295C0;func_800295C0;func_800295C0],[],[]
+0x1EFDA0,0x803305B0,func_803305B0,,0x1D0,f0964a4762d7d44d0f6b1bb70434b5c2,[],[],[]
+0x1EFF70,0x80330780,func_80330780,,0x578,185b4eb756cdc3442da819084d4b2c15,[func_803305B0;func_8033013C;func_803305B0;func_8033013C;func_80017B3C;func_80017B3C;func_800175F0],[],[]

@@ -1,0 +1,52 @@
+# N64Recomp config for Bomberman Hero (USA).
+# Every version is recompiled on its own (its code differs and sits at other
+# addresses); the functions are named us_... so all versions can be linked
+# into one program (tools/gen_syms_toml.py, STATUS.md round 1).
+
+[input]
+entrypoint = 0x80000400
+output_func_path = "RecompiledFuncs/us"
+rom_file_path = "Bomberman Hero (USA).z64"
+symbols_file_path = "BMHSyms/bmh.us.syms.toml"
+
+[patches]
+
+# --- Code segments ----------------------------------------------------------
+# The game's loader (rom, ram, size) copies in 0x4000-byte DMAs, too small for
+# the runtime to see a code section being loaded. Register it once the copy is
+# done (src/game/overlay_loader.cpp). 0x800007BC is right after the copy loop;
+# the arguments are still in the loader's stack frame.
+[[patches.hook]]
+func = "us_func_8000068C"
+before_vram = 0x800007BC
+text = "bmh_segment_loaded(rdram, MEM_W(0x58, ctx->r29), MEM_W(0x5C, ctx->r29), MEM_W(0x60, ctx->r29)); // bmh: register loaded segment"
+
+# --- Frame swap ---------------------------------------------------------------
+# us_func_80002574 hands a finished frame to osViSwapBuffer once a frame. Run the
+# menus' and mods' per-frame UI callbacks there, before the framebuffer
+# pointer is loaded.
+[[patches.hook]]
+func = "us_func_80002574"
+before_vram = 0x80002620
+text = "bmh_frame_swap(rdram, ctx); // bmh: per-frame UI"
+
+# --- Serial interface status ----------------------------------------------------
+# us_func_8001EEB0 reads the SI status register (0xA4800018) and returns its busy bits;
+# the game waits on it before talking to the controllers. There's no such
+# register here, and the runtime's SI is never busy: read 0 (or $v0, $zero, $zero).
+[[patches.instruction]]
+func = "us_func_8001EEB0"
+vram = 0x8001EEB4
+value = 0x00001025
+
+# --- Audio frame size -----------------------------------------------------------
+# us_func_8000DA70 sizes each audio frame as (frame size - samples the AI still has +
+# 0x50) & ~0xF + 0x10, raised to the minimum frame size if smaller. The AI
+# here can hold more queued audio than an N64's ever does, which makes the size
+# negative, and the minimum check is an unsigned compare (sltu) that a negative
+# size passes: the game then asks for ~2^31 samples. A signed compare (slt)
+# raises it to the minimum, as intended.
+[[patches.instruction]]
+func = "us_func_8000DA70"
+vram = 0x8000DB1C
+value = 0x0328082A
