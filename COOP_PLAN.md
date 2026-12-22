@@ -46,7 +46,9 @@ Each needs sorting into "player 2 gets its own copy", "shared world" or
 3. Colors: a color picker per player, the Bomberman model tinted when drawn.
 4. Local co-op menu: turn on player 2, controller assignment.
 5. Netplay from the other ports (lockstep, deterministic mode, sessions, join
-   codes, chat, names): both players must have the same ROM version, as in
-   PaxDino. The USA and Japanese versions' code differs, so they can't play
-   each other in lockstep.
+   codes, chat, names). Players in a game share a ROM version, as in PaxDino:
+   the USA and Japanese versions' code differs, so they can't play each other
+   in lockstep. The server browser tags each game with its host's ROM (USA or
+   Japan) and marks the ones matching the ROM loaded here; joining another
+   says to load that ROM with Change ROM (PaxDino's PublicGame pal/same_rom).
 6. Player 1 leaving: player 2 takes over player 1's camera.
