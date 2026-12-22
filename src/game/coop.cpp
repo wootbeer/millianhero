@@ -21,6 +21,7 @@
 // BMH_DEBUG_PLAYER_WRITES=1 compares RDRAM before and after each player
 // update and prints, now and then, the ranges the update changed (outside its
 // stack): what the swap has to cover.
+#include <algorithm>
 #include <cmath>
 #include <atomic>
 #include <cstdint>
@@ -112,12 +113,15 @@ namespace {
         GameFunc update, draw, draw2, respawn, free_object, collide, damage, bombs, shadow, clear;
         // The player's own state. Not the heap: each player's model and
         // animation instances are its own allocations.
-        Range state[13];
+        Range state[17];
         uint32_t bomb_power, health, max_health, lives;
         uint32_t active_button, active_pressed, active_stick_x, active_stick_y, active_dir, active_dir_pressed;
         uint32_t camera_type, view_rot_y, game_paused;
         uint32_t exit_reason; // s8, then a second s8: why the stage ends (1: the player died)
         uint32_t hud_shown;   // s8
+        // What the respawn resets that's the stage's: the keys (s8), and the
+        // three story items (s8 each). At most 3 bytes each.
+        Range stage_kept[2];
     };
 
     const Places us_places = {
@@ -137,11 +141,16 @@ namespace {
             { 0x8016E112, 2 },
             { 0x8016E115, 1 },         // health blink counter (HUD)
             { 0x8016E250, 1 },         // hurt blink counter (func_80087C58)
+            { 0x80165250, 1 },         // the bomb type: normal, salt, ice, remote (pickups, func_80022B54)
+            { 0x80165258, 1 },         // the suit
+            { 0x80165260, 1 },         // the see-through item
+            { 0x80165268, 1 },         // the glove
         },
         0x8016523F, 0x80165244, 0x80165245, 0x80165243,
         0x8016E37E, 0x8016E384, 0x8016E38C, 0x8016E394, 0x8016E39C, 0x8016E3A0,
         0x801765EC, 0x8016E15C, 0x801765F4,
         0x8016E3CC, 0x801779F8,
+        { { 0x80165242, 1 }, { 0x80165246, 3 } },
     };
     const Places jp_places = {
         jp_func_80087A24, jp_func_80087CE8, jp_func_80087E00, jp_func_80088638, jp_func_8001A728,
@@ -160,11 +169,13 @@ namespace {
             { 0x8016E0B4, 2 },
             { 0x8016E0D0, 1 },
             { 0x8016E1B4, 1 },
+            { 0x80165243, 4 },         // bomb type, suit, see-through, glove: one byte each here
         },
         0x80165239, 0x8016523E, 0x8016523F, 0x8016523D,
         0x8016E37E, 0x8016E382, 0x8016E388, 0x8016E390, 0x8016E398, 0x8016E3A0,
         0x801765E4, 0x8016E15C, 0x801765EC,
         0x8016E3D0, 0x801779F0,
+        { { 0x8016523C, 1 }, { 0x80165240, 3 } },
     };
 
     // The game's per-port controller arrays (UpdateControllers), the same in both.
@@ -421,6 +432,16 @@ namespace {
                 write16(rdram, player_object + obj * object_size + 0x140 + i * 2, 0xFFFF);
             }
         }
+        // The respawn also resets what's the stage's, not the player's: the
+        // keys and items found so far (func_80087E14). Those are put back
+        // after it. (The special bombs and the rest of the player's own are
+        // in the state, which player 1 gets back below.)
+        uint8_t kept[2][3];
+        for (int i = 0; i < 2; i++) {
+            for (uint32_t j = 0; j < at.stage_kept[i].size; j++) {
+                kept[i][j] = byte_at(rdram, at.stage_kept[i].addr + j);
+            }
+        }
         at.respawn(rdram, ctx);
         if (beside_player1) {
             writef(rdram, player_object, p1x + 60.0f);
@@ -431,9 +452,18 @@ namespace {
         }
         byte_at(rdram, at.health) = byte_at(rdram, at.max_health);
         p2.state.save(rdram, at);
+        for (int i = 0; i < 2; i++) {
+            for (uint32_t j = 0; j < at.stage_kept[i].size; j++) {
+                byte_at(rdram, at.stage_kept[i].addr + j) = kept[i][j];
+            }
+        }
         p1.load(rdram, at);
         p2.status = Status::Live;
         log(beside_player1 ? "is back" : "joins");
+        if (bmh::debug_log_enabled() && &at == &us_places) {
+            std::fprintf(stderr, "[BMH COOP] after the join: player 1's bomb type %d, keys %d; player 2's bomb type %d\n",
+                byte_at(rdram, 0x80165250), byte_at(rdram, 0x80165242), *p2.state.at_addr(at, 0x80165250));
+        }
     }
 
     std::atomic<bool> takeover_requested{ false };
@@ -549,6 +579,22 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
         byte_at(rdram, at->lives) = 0;
         byte_at(rdram, at->exit_reason) = 1;
         byte_at(rdram, at->exit_reason + 1) = 0;
+    }
+    // BMH_DEBUG_DOWN=<updates>: a test knocks player 2 out after that many
+    // of the stage's updates, with player 1 holding remote bombs and two
+    // keys (USA), to see them kept when player 2 comes back.
+    static const int debug_down = [] {
+        const char* v = std::getenv("BMH_DEBUG_DOWN");
+        return v != nullptr ? std::atoi(v) : 0;
+    }();
+    if (debug_down > 0 && p2.updates == debug_down && live() && at == &us_places) {
+        byte_at(rdram, 0x80165250) = 3;
+        byte_at(rdram, 0x80165242) = 2;
+        byte_at(rdram, at->lives) = 3;
+        log("is knocked out (test); player 1 has remote bombs and 2 keys");
+        p2.down_updates = 0;
+        leave(rdram, ctx, *at, Status::Down);
+        return;
     }
     if (takeover_requested.exchange(false) && live()) {
         take_over(rdram, ctx, *at);

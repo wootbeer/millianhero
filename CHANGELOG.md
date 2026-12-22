@@ -40,6 +40,9 @@
   HUD Ratio allows (Original keeps it in the 4:3 area).
 
 ### Fixed
+- Co-op: player 2 coming back after being knocked out reset the keys and
+  items found in the stage and player 1's special bombs. Special bombs and
+  powers (salt, ice, remote, the suit, the glove) are now each player's own.
 - A crash in the story scene that opens a new area (the Bomber Marine
   briefing): loading its data dropped its code, loaded just before.
 - Crackling audio: the game kept only a few milliseconds of sound queued,

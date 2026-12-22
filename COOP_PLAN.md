@@ -75,7 +75,13 @@ runs (Shared).
    at the window's edges in widescreen. Stage clear checked: player 2
    reaching the exit clears the stage, and joins again in the next one,
    in the flying stages too, and a game over and Continue (online, USA).
-   Still to check: items player 2 picks up.
+   Items (func_80022B54): bomb and fire power, health and the special
+   bombs and powers (salt, ice, remote, the suit, the see-through item,
+   the glove) are each player's own; gems, lives, max health, keys and the
+   story items are shared. Player 2 coming back mid-stage no longer resets
+   the keys and items found, or player 1's special bombs: the respawn it
+   runs resets those (func_80087E14), and they're put back
+   (BMH_DEBUG_DOWN=<updates>, a USA test hook, checks it online).
 3. Done: Player 1 Color and Player 2 Color (Co-op tab). The model's parts
    take their 16-color palettes from segments the player's draw sets; after
    each player's draw, the palettes its parts load are copied into the
@@ -130,5 +136,7 @@ Checked online (USA): player 2 clears a stage (BMH_DEBUG_CLEAR=<updates>:2,
 a test hook) and joins again in the next, in the flying stages too, with
 both games the same through two stages, the scenes and the maps between;
 and a game over (BMH_DEBUG_DIE=<updates>), its Continue and the way back
-to the stage, the same on both. Still to check: items player 2 picks up,
-the other vehicles, and the Co-op tab's look.
+to the stage, the same on both; and player 2 knocked out and back
+mid-stage with player 1's keys and special bombs kept. Still to check: an
+item picked up by player 2 in play (the code is read, not seen), the other
+vehicles, and the Co-op tab's look.
