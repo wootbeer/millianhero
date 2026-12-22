@@ -15,7 +15,7 @@
 #include "recomp.h"
 
 #include "bmh_recomp_hooks.h"
-#include "debug_log.h"
+#include "bmh_debug_log.h"
 
 extern "C" void load_overlays(uint32_t rom, int32_t ram_addr, uint32_t size);
 extern "C" void unload_overlays(int32_t ram_addr, uint32_t size);

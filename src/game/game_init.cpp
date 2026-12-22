@@ -8,7 +8,7 @@
 
 #include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
-#include "debug_log.h"
+#include "bmh_debug_log.h"
 
 extern "C" void recomp_run_ui_callbacks(uint8_t* rdram, recomp_context* ctx);
 

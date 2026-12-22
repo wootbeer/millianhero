@@ -42,6 +42,7 @@
 #include "recompui/program_config.h"
 #include "recompui/renderer.h"
 #include "recompui/config.h"
+#include "bmh_debug_log.h"
 #include "util/file.h"
 
 #include "recompinput/input_mapping.h"
@@ -198,8 +199,13 @@ static std::mutex audio_mutex;
 static constexpr uint32_t audio_channels = 2;
 static uint32_t game_frequency = 44100;
 
-// The runtime's osAiGetLength is told exactly what's queued.
-static constexpr uint32_t audio_headroom_vis = 0;
+// osAiGetLength is told what's queued minus this many VIs of audio. The game
+// sizes each audio frame to top its queue back up to about 100 samples, which
+// on the N64 is what's left of the buffer playing. SDL pulls from the queue in
+// device-sized blocks (512 frames here), and whenever less than one block is
+// queued it plays silence for the rest: short gaps many times a second, heard
+// as crackling. With 2 VIs held back the game keeps about 40 ms queued.
+static constexpr uint32_t audio_headroom_vis = 2;
 
 // Latency cap. Nothing drains a surplus on its own: when the game delivers a
 // burst faster than real time (e.g. skipping a cutscene), the extra stays
@@ -293,6 +299,25 @@ static void queue_samples(int16_t* audio_data, size_t sample_count) {
     std::lock_guard<std::mutex> lock(audio_mutex);
     const size_t bytes_per_ms = game_frequency * audio_channels * sizeof(float) / 1000;
     const size_t queued_bytes = SDL_GetQueuedAudioSize(audio_device);
+
+    // BMH_DEBUG_LOG: how often the device ran dry before this chunk (each one
+    // is an audible gap), and how much was queued, every 600 chunks.
+    if (bmh::debug_log_enabled()) {
+        static uint64_t chunks = 0, empty = 0, queued_ms_total = 0;
+        static size_t queued_ms_min = SIZE_MAX;
+        chunks++;
+        empty += queued_bytes == 0;
+        queued_ms_total += queued_bytes / bytes_per_ms;
+        queued_ms_min = std::min(queued_ms_min, queued_bytes / bytes_per_ms);
+        if (chunks % 600 == 0) {
+            printf("[BMH AUDIO] %d Hz, last 600 chunks: queue empty %llu times, %llu ms queued on average, %zu ms at least\n",
+                (int)game_frequency, (unsigned long long)empty, (unsigned long long)(queued_ms_total / 600), queued_ms_min);
+            fflush(stdout);
+            empty = 0;
+            queued_ms_total = 0;
+            queued_ms_min = SIZE_MAX;
+        }
+    }
 
     if (queued_bytes > audio_hard_cap_ms * bytes_per_ms) {
         printf("[BMH AUDIO] %zu ms queued, resyncing\n", queued_bytes / bytes_per_ms);

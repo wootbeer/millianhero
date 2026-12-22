@@ -153,5 +153,23 @@ search), so no busy-wait hooks are needed.
 ### Debug log
 
 `BMH_DEBUG_LOG=1` in the environment prints each segment load and a frame count
-(`src/game/debug_log.h`), which showed the stall above: loads carrying on
+(`include/bmh_debug_log.h`), which showed the stall above: loads carrying on
 with no frames.
+
+## Round 3: audio crackling
+
+Reported on Windows: crackling, like clipping. The game's own mix is clean
+(dumped to a file: no sample at full scale, no jumps where one audio frame
+meets the next). The cause is the queue length the game aims for. It sizes
+each audio frame as "one frame's samples, minus what `osAiGetLength` says is
+left, plus 80", the SDK's way: on the N64 that's what's left of the buffer
+playing, so it settles at about 100 samples. The runtime reports the whole
+host queue (less half a VI), so the game kept about 7 ms queued, less than
+the 512 frames SDL takes from it at a time; each time the queue held less, SDL
+played silence for the rest. `audio_headroom_vis` (`src/main/main.cpp`) now
+holds 2 VIs back from what the game is told, so it keeps about 40 ms queued.
+
+`BMH_DEBUG_LOG=1` prints a line every 600 audio frames: how often the queue
+was empty when a frame arrived, and the average and lowest amount queued. (On
+Linux with SDL's dummy audio driver the queue fills to the 200 ms cap instead:
+that driver doesn't play in real time, so it can't show this problem.)
