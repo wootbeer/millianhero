@@ -14,6 +14,8 @@
 
 #include "recomp.h"
 
+#include "bmh_english_text.h"
+
 #include "bmh_recomp_hooks.h"
 #include "bmh_debug_log.h"
 
@@ -26,12 +28,12 @@ namespace {
 }
 
 extern "C" void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, uint32_t size) {
-    (void)rdram;
     if (bmh::debug_log_enabled()) {
         std::printf("[BMH] load ROM 0x%06X -> 0x%08X, 0x%X bytes\n", rom, (uint32_t)ram, size);
         std::fflush(stdout);
     }
     bmh::debug_input_segment_loaded(rom);
+    bmh::english_text::segment_loaded(rdram, rom, (uint32_t)ram, size);
     if (!startup_cleanup_done) {
         // The runtime starts the game by registering every section in the
         // first MB of ROM as if it were loaded right after the boot segment

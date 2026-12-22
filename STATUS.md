@@ -174,9 +174,18 @@ was empty when a frame arrived, and the average and lowest amount queued. (On
 Linux with SDL's dummy audio driver the queue fills to the 200 ms cap instead:
 that driver doesn't play in real time, so it can't show this problem.)
 
-## The Japanese version with English text: first look
+## The Japanese version with English text
 
-Not started in code; what's known so far, for the plan.
+In progress, behind a test switch (BMH_ENGLISH_TEXT): src/game/english_text.cpp
+reads the USA ROM installed beside the Japanese one and, as the Japanese
+version loads each file in its table, puts the USA version's file in its
+place. Checked so far: the file select's labels show in English and the game
+plays on into a stage; the swapped scene file loads before each scene with
+no crash. Still to check: the area select, the cutscenes' text and the
+intro's strings (which are in the code segment), then a real option on the
+launcher or the General tab.
+
+What was found first:
 
 - The intro's text (func_8004DFF0's drawing loop, from the decomp's
   `Demo_*`) is a list of 16-bit glyph numbers per string, drawn from a font
