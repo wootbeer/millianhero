@@ -74,8 +74,8 @@ runs (Shared).
    Separate) and Co-op Friendly Fire, and player 2's HUD rows, with the HUD
    at the window's edges in widescreen. Stage clear checked: player 2
    reaching the exit clears the stage, and joins again in the next one,
-   in the flying stages too (online, USA). Still to check: items player 2
-   picks up and game over.
+   in the flying stages too, and a game over and Continue (online, USA).
+   Still to check: items player 2 picks up.
 3. Done: Player 1 Color and Player 2 Color (Co-op tab). The model's parts
    take their 16-color palettes from segments the player's draw sets; after
    each player's draw, the palettes its parts load are copied into the
@@ -128,6 +128,7 @@ runs (Shared).
 
 Checked online (USA): player 2 clears a stage (BMH_DEBUG_CLEAR=<updates>:2,
 a test hook) and joins again in the next, in the flying stages too, with
-both games the same through two stages, the scenes and the maps between.
-Still to check: items player 2 picks up and game over (also online), the
-other vehicles, and the Co-op tab's look.
+both games the same through two stages, the scenes and the maps between;
+and a game over (BMH_DEBUG_DIE=<updates>), its Continue and the way back
+to the stage, the same on both. Still to check: items player 2 picks up,
+the other vehicles, and the Co-op tab's look.

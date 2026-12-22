@@ -537,6 +537,19 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
             clear();
         }
     }
+    // BMH_DEBUG_DIE=<updates>: a test ends player 1's last life after that
+    // many of the stage's updates (what the end of the dying animation does,
+    // func_80069A54(1, 0), with no lives left), for the game over.
+    static const int debug_die = [] {
+        const char* v = std::getenv("BMH_DEBUG_DIE");
+        return v != nullptr ? std::atoi(v) : 0;
+    }();
+    if (debug_die > 0 && p2.updates == debug_die && byte_at(rdram, at->exit_reason) == 0) {
+        log("sees player 1 lose their last life (test)");
+        byte_at(rdram, at->lives) = 0;
+        byte_at(rdram, at->exit_reason) = 1;
+        byte_at(rdram, at->exit_reason + 1) = 0;
+    }
     if (takeover_requested.exchange(false) && live()) {
         take_over(rdram, ctx, *at);
         return;
