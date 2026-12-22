@@ -173,3 +173,29 @@ holds 2 VIs back from what the game is told, so it keeps about 40 ms queued.
 was empty when a frame arrived, and the average and lowest amount queued. (On
 Linux with SDL's dummy audio driver the queue fills to the 200 ms cap instead:
 that driver doesn't play in real time, so it can't show this problem.)
+
+## The Japanese version with English text: first look
+
+Not started in code; what's known so far, for the plan.
+
+- The intro's text (func_8004DFF0's drawing loop, from the decomp's
+  `Demo_*`) is a list of 16-bit glyph numbers per string, drawn from a font
+  texture 32 glyphs wide (8x16 each). Cutscenes have their own renderer
+  with several fonts. So English in the Japanese version needs both the USA
+  version's strings and its font textures: the Japanese font has no Latin
+  glyphs at the numbers the USA strings use.
+- The same path through the game (sp.sh, both versions) loads files of the
+  same sizes for the stage data (the first 33 loads match), but some files
+  differ every time: one of 0x28A0 bytes in the USA version against 0x3D50
+  in the Japanese one, loaded before each scene, and one of 0x9620 against
+  0x12D30 at the title. These are the likely text and font banks.
+- Menus probably draw their words as images, which would be more files to
+  take from the USA ROM.
+
+The approach this points to: with both ROMs present, while the Japanese
+version runs, load the USA ROM's file in place of each Japanese text or font
+file (through the loader hook), where the game reads the file only through
+offsets inside it. Each such file has to be checked: one whose layout the
+Japanese code reads differently, or which holds addresses, needs a
+translation of its own. The text in the game's code segment (the intro's
+strings) needs its own replacement.
