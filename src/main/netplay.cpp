@@ -495,7 +495,7 @@ namespace {
         image.have[packet.first] = true;
         image.received++;
         if (image.complete() && (pak_hash_of(image.data) != image.hash || !bmh::pak::valid_image(image.data))) {
-            net_log("a Controller Pak came through wrong: asking for it again");
+            net_log("the save came through wrong: asking for it again");
             image.have.assign(kPakChunks, false);
             image.received = 0;
         }
@@ -1363,11 +1363,12 @@ namespace {
                 peer.id = packet.sender;
                 std::memcpy(&peer.addr, &from, from_len);
                 peer.len = from_len;
+                const uint32_t colors = (uint32_t)bmh::config::player_color_names().size();
                 for (int i = 0; i < 2; i++) {
-                    peer.color[i] = packet.settings.color[i];
+                    peer.color[i] = packet.settings.color[i] < colors ? packet.settings.color[i] : 0;
                     peer.hue[i] = packet.settings.hue[i] % 360;
                 }
-                peer.has_pak = packet.count == 1 && packet.sender != 0;
+                peer.has_pak = false; // joiners never bring a save: the host's is played
                 peer.nickname = clean_nickname(reinterpret_cast<const char*>(packet.reads), 16);
                 peer.pak_hash = packet.hash;
                 if (peer.has_pak) {

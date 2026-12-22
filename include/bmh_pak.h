@@ -18,6 +18,10 @@ namespace bmh::pak {
     // This PC's save (all zeroes if it has none yet), for the host to send.
     bool read_own(std::vector<uint8_t>& image);
     bool valid_image(const std::vector<uint8_t>& image);
+    // Blanks each file (or the global block) that isn't one the game would
+    // write: wrong tag or checksum, half written, or a value out of the
+    // game's range. Returns how many were blanked.
+    int sanitize(std::vector<uint8_t>& image);
     // The session starts: the game gets port 0's (the host's) save; only
     // the host's game writes it back to its file.
     void begin_session(const std::array<std::vector<uint8_t>, 4>& images, int local_port);

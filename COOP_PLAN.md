@@ -97,6 +97,26 @@ runs (Shared).
    or their Player 2 Color if that's taken). RDRAM is hashed every 120 reads
    to catch a desync (src/game/sync_test.cpp; the threads' host pointers
    are left out, N64ModernRuntime 0006). Chat: T.
+   What a peer sends is checked before it's used:
+   - The save: only one shaped like the game's own is played. Each file
+     needs its tag, checksum and every value in the game's ranges
+     (func_80025A1C's checks, plus the upper half of each stage byte, which
+     that check means to test and doesn't). A file or global block that
+     fails is blanked (an empty file) on both PCs, and the host's save file
+     is then left as it was (src/main/session_save.cpp). Joiners never send
+     a save.
+   - Chat: printable ASCII only, 255 characters at most, a few lines a
+     second at most, each line once.
+   - Nicknames (letters, digits and a little punctuation, 12 at most), lobby
+     names and version labels: filtered the same way. The menus also escape
+     all text, so none of it can add UI elements.
+   - Packets: wrong size, magic or build dropped; controller reads only for
+     the next few hundred sweeps, sticks clamped; settings and colors
+     clamped to values the game has; save chunks only the one expected, its
+     hash checked, and answered at most every 20 ms.
+   The game's memory sits in a 4 GB block the runtime reserves, with all
+   but its 8 MB inaccessible, so even a value that slipped through could at
+   worst crash the game, not reach the rest of the PC.
    Tested on one PC with two instances: USA and Japanese sessions stayed
    identical frame for frame over several minutes, with both Bombermen
    playing.
