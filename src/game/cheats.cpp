@@ -179,21 +179,28 @@ namespace {
                     "Any stage you enter is one of the developers' test maps instead: a blank one, or one with "
                     "every Other-Dimension Bomb (7B), a few items and enemies (7C) or every item (7E). Turn it off "
                     "to play the stages again."
-                    "<br/><br/>GameShark code (USA): <b>80134801 0000</b>, <b>80134803 0006</b>, and "
-                    "<b>8016E42B 00??</b> for 7B, 7C, 7E<br/>Japan: <b>801334D1</b>, <b>801334D3</b>, <b>8016E423</b>",
+                    "<br/><br/>GameShark code (USA): <b>80134801 0000</b>, <b>80134802 0000</b>, <b>80134803 0006</b>, and "
+                    "<b>8016E42B 00??</b> for 7B, 7C, 7E<br/>Japan: <b>801334D1</b>, <b>801334D2</b>, <b>801334D3</b>, "
+                    "<b>8016E423</b>",
                     Tab::Hacks, { "Off", "Blank", "Bombs (7B)", "Items and Enemies (7C)", "All Items (7E)" } };
                 e.us = {
-                    { "80134801", "0000", "80134803", "0006" },
-                    { "80134801", "0000", "80134803", "0006", "8016E42B", "007B" },
-                    { "80134801", "0000", "80134803", "0006", "8016E42B", "007C" },
-                    { "80134801", "0000", "80134803", "0006", "8016E42B", "007E" },
+                    { "80134801", "0000", "80134802", "0000", "80134803", "0006" },
+                    { "80134801", "0000", "80134802", "0000", "80134803", "0006" },
+                    { "80134801", "0000", "80134802", "0000", "80134803", "0006" },
+                    { "80134801", "0000", "80134802", "0000", "80134803", "0006" },
                 };
                 e.jp = {
-                    { "801334D1", "0000", "801334D3", "0006" },
-                    { "801334D1", "0000", "801334D3", "0006", "8016E423", "007B" },
-                    { "801334D1", "0000", "801334D3", "0006", "8016E423", "007C" },
-                    { "801334D1", "0000", "801334D3", "0006", "8016E423", "007E" },
+                    { "801334D1", "0000", "801334D2", "0000", "801334D3", "0006" },
+                    { "801334D1", "0000", "801334D2", "0000", "801334D3", "0006" },
+                    { "801334D1", "0000", "801334D2", "0000", "801334D3", "0006" },
+                    { "801334D1", "0000", "801334D2", "0000", "801334D3", "0006" },
                 };
+                // The 7B, 7C and 7E maps: which map is loaded is chosen once,
+                // as the stage is entered (gCurrentLevel, set by func_80069F0C
+                // from the planet, area and map above), too soon for a value
+                // written once a frame to change it; bmh_cheat_level_chosen
+                // sets it there instead. The area is forced too: with only the
+                // planet and map, a file past Area 1 crashed.
                 e.restore = true;
                 ret.push_back(e);
             }
@@ -368,6 +375,29 @@ void bmh::cheats::on_frame(uint8_t* rdram) {
 }
 
 // --- Hooks (bmh.<version>.toml) ----------------------------------------------
+
+// The end of func_80069F0C (USA; Japan func_80069FEC), which sets the level
+// to load (gCurrentLevel, s32 at `level`) as a stage is entered: the Test
+// Map's 7B, 7C or 7E map in its place.
+extern "C" void bmh_cheat_level_chosen(uint8_t* rdram, uint32_t level) {
+    static const size_t test_map = [] {
+        const std::vector<Entry>& all = entries();
+        for (size_t i = 0; i < all.size(); i++) {
+            if (all[i].cheat.id == "test_map") {
+                return i;
+            }
+        }
+        return all.size();
+    }();
+    if (test_map >= entries().size()) {
+        return;
+    }
+    constexpr uint32_t kMaps[] = { 0x7B, 0x7C, 0x7E }; // after Off and Blank
+    const uint32_t value = value_of(test_map);
+    if (value >= 2 && value - 2 < std::size(kMaps)) {
+        MEM_W(0, (gpr)(int32_t)level) = (int32_t)kMaps[value - 2];
+    }
+}
 
 extern "C" uint32_t bmh_cheat_unlock_bits(uint32_t bits) {
     return bits | (unlocked(Unlock::Gossick) ? 0x2u : 0u);

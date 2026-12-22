@@ -168,3 +168,10 @@ text = "    bmh_coop_bombs_begin(rdram, ctx); // bmh: co-op"
 func = "jp_func_8007E534"
 before_vram = 0x8007E748
 text = "    bmh_coop_bombs_end(rdram, ctx); // bmh: co-op"
+
+# The level to load is chosen as a stage is entered (jp_func_80069FEC sets gCurrentLevel
+# from the planet, area and map): the Test Map hack's maps are set there.
+[[patches.hook]]
+func = "jp_func_80069FEC"
+before_vram = 0x8006A0A8
+text = "bmh_cheat_level_chosen(rdram, 0x8016E420); // bmh: cheats"

@@ -40,6 +40,10 @@
   HUD Ratio allows (Original keeps it in the 4:3 area).
 
 ### Fixed
+- Co-op: player 2 couldn't pick up items (or touch objects) that were
+  already touching another object, such as items side by side.
+- Hacks: Test Map crashed when the file was past Planet 1's first area, and
+  its 7B, 7C and 7E maps loaded the blank one.
 - Co-op: player 2 coming back after being knocked out reset the keys and
   items found in the stage and player 1's special bombs. Special bombs and
   powers (salt, ice, remote, the suit, the glove) are now each player's own.

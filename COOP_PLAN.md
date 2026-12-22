@@ -82,6 +82,13 @@ runs (Shared).
    the keys and items found, or player 1's special bombs: the respawn it
    runs resets those (func_80087E14), and they're put back
    (BMH_DEBUG_DOWN=<updates>, a USA test hook, checks it online).
+   Player 2 picked up nothing that was already touching another object
+   that frame (items side by side, an item by a wall): its collision pass
+   reran after the game had linked those, and the game skips a linked
+   object. Its pass now starts as player 1's does, with every object's
+   contact set aside, and only objects touching player 2 keep the new
+   links. Checked online on the Test Map's All Items map: player 2 picks
+   up bomb and fire power, each special bomb and a 1-Up.
 3. Done: Player 1 Color and Player 2 Color (Co-op tab). The model's parts
    take their 16-color palettes from segments the player's draw sets; after
    each player's draw, the palettes its parts load are copied into the
@@ -137,6 +144,7 @@ a test hook) and joins again in the next, in the flying stages too, with
 both games the same through two stages, the scenes and the maps between;
 and a game over (BMH_DEBUG_DIE=<updates>), its Continue and the way back
 to the stage, the same on both; and player 2 knocked out and back
-mid-stage with player 1's keys and special bombs kept. Still to check: an
-item picked up by player 2 in play (the code is read, not seen), the other
-vehicles, and the Co-op tab's look.
+mid-stage with player 1's keys and special bombs kept; and player 2
+picking up items (the Test Map's All Items map, BMH_DEBUG_COOP_POS logs
+what it touches). Still to check: the other vehicles, and the Co-op tab's
+look.

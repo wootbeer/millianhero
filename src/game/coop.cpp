@@ -22,6 +22,7 @@
 // update and prints, now and then, the ranges the update changed (outside its
 // stack): what the swap has to cover.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <atomic>
 #include <cstdint>
@@ -408,6 +409,12 @@ namespace {
         }
     }
 
+    // BMH_DEBUG_COOP_POS: log where the players are and what player 2 touches.
+    bool debug_positions() {
+        static const bool on = bmh::debug_log_enabled() && std::getenv("BMH_DEBUG_COOP_POS") != nullptr;
+        return on;
+    }
+
     bool live() {
         return p2.status == Status::Live;
     }
@@ -465,6 +472,32 @@ namespace {
                 byte_at(rdram, 0x80165250), byte_at(rdram, 0x80165242), *p2.state.at_addr(at, 0x80165250));
         }
     }
+
+    // Every object's contact fields (gObjects[2..77]: who it touches, how,
+    // the angles between), set aside so player 2's collision pass starts as
+    // player 1's did, with no object touching another.
+    constexpr uint32_t kContactAt = 0x104, kContactSize = 0x2C; // interactingObjIdx to the angles (0x12C)
+    constexpr uint32_t kObjects = 78;
+    struct SetAsideContacts {
+        uint8_t saved[kObjects][kContactSize];
+        explicit SetAsideContacts(uint8_t* rdram) {
+            for (uint32_t i = 2; i < kObjects; i++) {
+                // Whole words: the bytes stay as RDRAM has them.
+                std::memcpy(saved[i], rdram + (player_object + i * object_size + kContactAt - 0x80000000u), kContactSize);
+                write16(rdram, player_object + i * object_size + object_interacting, 0xFFFF);
+            }
+        }
+        // Objects touching player 2 (object 0 in its pass) keep what the
+        // pass set; the others get theirs back.
+        void keep_player2s(uint8_t* rdram) const {
+            for (uint32_t i = 2; i < kObjects; i++) {
+                if (read16(rdram, player_object + i * object_size + object_interacting) != 0) {
+                    std::memcpy(rdram + (player_object + i * object_size + kContactAt - 0x80000000u), saved[i], kContactSize);
+                }
+            }
+        }
+    };
+    static_assert(kContactAt % 4 == 0 && kContactSize % 4 == 0 && object_size % 4 == 0);
 
     std::atomic<bool> takeover_requested{ false };
     bool taken_over = false; // player 1 is player 2's Bomberman now, in its color
@@ -526,14 +559,44 @@ extern "C" void bmh_coop_player2_damage(uint8_t* rdram, void* vctx) {
     if (at == nullptr || !live() || read32(rdram, at->game_paused) != 0) {
         return;
     }
+    // The values a pickup changes, for the debug log: player 2's bomb and
+    // fire power, health and special bomb, then the shared gems and lives.
+    auto pickup_values = [&](std::array<int, 6>& v) {
+        const bool us = at == &us_places;
+        v = { byte_at(rdram, at->bomb_power), byte_at(rdram, at->bomb_power + 1), byte_at(rdram, at->health),
+            byte_at(rdram, us ? 0x80165250 : 0x80165243), byte_at(rdram, us ? 0x80165241 : 0x8016523B), byte_at(rdram, at->lives) };
+    };
+    std::array<int, 6> before{}, after{};
     as_player2(rdram, *at, p2.state, [&] {
         for (uint32_t obj = 0; obj < 2; obj++) {
             write16(rdram, player_object + obj * object_size + object_interacting, 0xFFFF);
         }
+        // The game's pass starts each frame with no object touching another
+        // (func_80021B74), and an object already touching one is skipped
+        // (func_800214B8). By player 2's pass, player 1's and the objects'
+        // own (items side by side, a bomb by a wall) have linked many: those
+        // would never touch player 2. Its pass gets the same clean start;
+        // after it only the objects that touch player 2 keep the new links.
+        SetAsideContacts contacts(rdram);
         at->collide(rdram, ctx);
+        contacts.keep_player2s(rdram);
         undo_other_blasts(rdram, true);
+        if (debug_positions()) {
+            const int16_t with = (int16_t)read16(rdram, player_object + object_interacting);
+            if (with != -1) {
+                std::fprintf(stderr, "[BMH COOP] player 2 touches object %d (id 0x%X), type %d, damage state %d\n", with,
+                    read16(rdram, player_object + with * object_size + 0xE4), byte_at(rdram, player_object + 0x10A),
+                    (int16_t)read16(rdram, player_object + 0x108));
+            }
+        }
+        pickup_values(before);
         at->damage(rdram, ctx);
+        pickup_values(after);
     });
+    if (bmh::debug_log_enabled() && before != after) {
+        std::fprintf(stderr, "[BMH COOP] player 2's pickup or hit: bombs %d>%d fire %d>%d health %d>%d bomb type %d>%d gems %d>%d lives %d>%d\n",
+            before[0], after[0], before[1], after[1], before[2], after[2], before[3], after[3], before[4], after[4], before[5], after[5]);
+    }
 }
 
 extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
@@ -655,6 +718,19 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
         if (was_free[i] && read16(rdram, bomb_action(i)) != 0) {
             p2.bombs[i] = true;
         }
+    }
+    if (bmh::debug_log_enabled() && debug_positions() && p2.updates % 30 == 0) {
+        // The snapshot holds the bytes in the game's order (big-endian).
+        auto p2f = [&](uint32_t addr) {
+            const uint8_t* b = p2.state.at_addr(*at, addr);
+            uint32_t v = b == nullptr ? 0 : (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3];
+            float f;
+            std::memcpy(&f, &v, 4);
+            return f;
+        };
+        const float p2x = p2f(player_object), p2z = p2f(player_object + 8);
+        std::fprintf(stderr, "[BMH COOP] at update %d: player 1 %.3f %.3f, player 2 %.3f %.3f\n", p2.updates,
+            readf(rdram, player_object), readf(rdram, player_object + 8), p2x, p2z);
     }
     if (bmh::debug_log_enabled()) {
         static int last_health = -1;

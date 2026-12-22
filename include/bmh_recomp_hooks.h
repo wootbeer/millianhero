@@ -34,6 +34,8 @@ uint32_t bmh_cheat_has_bomb(uint32_t has);
 uint32_t bmh_cheat_gossick_map(uint32_t shown);
 // The options screen's entries, enabled[0..4]: the three ??? modes are 1-3.
 void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled);
+// The level to load was just chosen (src/game/cheats.cpp: the Test Map).
+void bmh_cheat_level_chosen(uint8_t* rdram, uint32_t level);
 
 // src/game/coop.cpp: around the player's update in a stage.
 void bmh_coop_before_player(uint8_t* rdram, void* ctx);
