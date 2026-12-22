@@ -11,12 +11,20 @@ namespace bmh::config {
     void add_general_options(recomp::config::Config& general);
 
     bool get_rumble_pak();
+    // The Co-op tab (src/main/coop_config.cpp): call before
+    // recompui::config::finalize().
+    void add_coop_tab();
     // Second Player (src/main/second_player.cpp).
     bool get_second_player();
     // Co-op Health (General tab): Shared (true) or Separate.
     bool get_coop_shared_health();
     // Co-op Friendly Fire (General tab): one player's blasts hurt the other.
     bool get_coop_friendly_fire();
+    // Player 1 or 2's Color: an index into player_color_names()
+    // (src/game/player_colors.cpp), and the hue for Custom.
+    uint32_t get_player_color(int player);
+    int get_player_hue(int player);
+    const std::vector<std::string>& player_color_names();
 
 #if defined(__ANDROID__)
     // Fills the Touch tab (Android): the on-screen buttons

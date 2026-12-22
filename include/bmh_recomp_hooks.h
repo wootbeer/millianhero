@@ -44,6 +44,9 @@ void bmh_coop_player2_draw(uint8_t* rdram, void* ctx, int pass);
 // Player 2's collisions and damage, after the stage's.
 void bmh_coop_bombs_begin(uint8_t* rdram, void* ctx);
 void bmh_coop_bombs_end(uint8_t* rdram, void* ctx);
+void bmh_coop_player2_shadow(uint8_t* rdram, void* ctx);
+void bmh_coop_player1_draw_begin(uint8_t* rdram, void* ctx);
+void bmh_coop_player1_draw_end(uint8_t* rdram, void* ctx);
 void bmh_coop_player1_collided(uint8_t* rdram, void* ctx);
 void bmh_coop_player2_damage(uint8_t* rdram, void* ctx);
 // The HUD (src/game/hud.cpp): around its draw, and each element by its x.

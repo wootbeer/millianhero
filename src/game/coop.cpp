@@ -35,6 +35,7 @@
 #include "bmh_coop.h"
 #include "bmh_debug_log.h"
 #include "bmh_hud.h"
+#include "bmh_player_colors.h"
 #include "bmh_second_player.h"
 #include "bmh_versions.h"
 
@@ -54,6 +55,8 @@ extern "C" void jp_func_800219CC(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_800237E4(uint8_t* rdram, recomp_context* ctx);
 extern "C" void us_func_8007E454(uint8_t* rdram, recomp_context* ctx); // the bombs' update (objects 2 to 5)
 extern "C" void jp_func_8007E534(uint8_t* rdram, recomp_context* ctx);
+extern "C" void us_func_8006E1B4(uint8_t* rdram, recomp_context* ctx); // an object's shadow
+extern "C" void jp_func_8006E294(uint8_t* rdram, recomp_context* ctx);
 
 namespace {
     constexpr size_t kRdram = 0x400000;
@@ -103,7 +106,7 @@ namespace {
     // One version's places (USA from the decomp's names; Japanese by the code
     // that uses them).
     struct Places {
-        GameFunc update, draw, draw2, respawn, free_object, collide, damage, bombs;
+        GameFunc update, draw, draw2, respawn, free_object, collide, damage, bombs, shadow;
         // The player's own state. Not the heap: each player's model and
         // animation instances are its own allocations.
         Range state[13];
@@ -116,7 +119,7 @@ namespace {
 
     const Places us_places = {
         us_func_80087994, us_func_80087C58, us_func_80087D70, us_func_80088694, us_func_8001A928,
-        us_func_80021BCC, us_func_800239E4, us_func_8007E454,
+        us_func_80021BCC, us_func_800239E4, us_func_8007E454, us_func_8006E1B4,
         {
             { 0x80154150, 2 * 0x150 }, // gObjects[0..1]
             { 0x8016523F, 2 },         // bomb and fire power
@@ -139,7 +142,7 @@ namespace {
     };
     const Places jp_places = {
         jp_func_80087A24, jp_func_80087CE8, jp_func_80087E00, jp_func_80088638, jp_func_8001A728,
-        jp_func_800219CC, jp_func_800237E4, jp_func_8007E534,
+        jp_func_800219CC, jp_func_800237E4, jp_func_8007E534, jp_func_8006E294,
         {
             { 0x80154150, 2 * 0x150 },
             { 0x80165239, 2 },
@@ -681,8 +684,44 @@ extern "C" void bmh_coop_player2_draw(uint8_t* rdram, void* vctx, int pass) {
         return;
     }
     as_player2(rdram, *at, p2.state, [&] {
+        const uint32_t start = bmh::player_colors::display_list_head(rdram);
         (pass == 0 ? at->draw : at->draw2)(rdram, ctx);
+        bmh::player_colors::recolor(rdram, 1, start);
     });
+}
+
+// After the shadows (func_8006E7CC, which draws the player's with
+// func_8006E1B4(gPlayerObject, 0), then the other objects'): player 2's, in
+// the shadows' render state, which the display list still has.
+extern "C" void bmh_coop_player2_shadow(uint8_t* rdram, void* vctx) {
+    recomp_context* ctx = static_cast<recomp_context*>(vctx);
+    const Places* at = places();
+    if (at == nullptr || !live()) {
+        return;
+    }
+    as_player2(rdram, *at, p2.state, [&] {
+        ctx->r4 = (int32_t)player_object;
+        ctx->r5 = 0;
+        at->shadow(rdram, ctx);
+    });
+}
+
+// Player 1's draws: its color (src/game/player_colors.cpp).
+namespace {
+    uint32_t player1_draw_start = 0;
+}
+
+extern "C" void bmh_coop_player1_draw_begin(uint8_t* rdram, void* ctx) {
+    (void)ctx;
+    player1_draw_start = bmh::player_colors::display_list_head(rdram);
+}
+
+extern "C" void bmh_coop_player1_draw_end(uint8_t* rdram, void* ctx) {
+    (void)ctx;
+    if (player1_draw_start != 0) {
+        bmh::player_colors::recolor(rdram, 0, player1_draw_start);
+        player1_draw_start = 0;
+    }
 }
 
 extern "C" void bmh_coop_before_player(uint8_t* rdram, void* ctx) {

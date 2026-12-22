@@ -15,14 +15,19 @@
 - Hacks tab: GameShark codes as options for both versions (Infinite Lives and
   Health, Extra Gems, Fire and Bomb Power, Score, Moon Jump, Debug Mode, Debug
   and Sound Display, Levitate, High Jump, Test Map), and Slower Gameplay (USA).
-- Second Player (General tab, first step of co-op): a second controller joins
+- Second Player (Co-op tab, first step of co-op): a second controller joins
   as a second Bomberman, who runs, jumps and throws bombs beside player 1 in
   the stages. Player 1 keeps the camera. Both versions.
 - Co-op: player 2's bombs are their own, blasts hurt them, and Co-op Health
-  (General tab) chooses Shared or Separate health. Separate: player 2's own
+  (Co-op tab) chooses Shared or Separate health. Separate: player 2's own
   health row on the HUD, and when it runs out they come back beside player 1
-  for a life. Co-op Friendly Fire (General tab, off by default): whether one
+  for a life. Co-op Friendly Fire (Co-op tab, off by default): whether one
   player's blasts hurt the other.
+- Player 1 Color and Player 2 Color (Co-op tab): White, Black, Red, Blue,
+  Green, Yellow, Aqua, Purple, Orange, Pink, or Custom with a hue, so the two
+  Bombermen are told apart. The suit takes the color and the gloves, boots and
+  antenna a matching one; the face and belt stay. Player 1's color works with
+  one player too. Player 2 has a shadow.
 - The HUD at the screen's edges in widescreen, as far as the Graphics tab's
   HUD Ratio allows (Original keeps it in the 4:3 area).
 

@@ -577,6 +577,7 @@ int main(int argc, char** argv) {
     bmh::config::add_touch_options(recompui::config::create_config_tab("Touch", "touch_controls", false));
 #endif
     recompui::config::create_sound_tab();
+    bmh::config::add_coop_tab();
     bmh::cheats::add_tabs();
     recompui::config::create_mods_tab();
     recompui::config::finalize();

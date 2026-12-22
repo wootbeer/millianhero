@@ -97,17 +97,29 @@ func = "us_func_80024744"
 before_vram = 0x800249A8
 text = "bmh_coop_after_player(rdram, ctx); bmh_coop_player2_update(rdram, ctx); // bmh: co-op"
 
-# Player 2's draw, after the player's two draws in the scene draw
+# Player 1's color: where its two draws start writing the display list.
+# Before the second, after the shadows (func_8006E7CC): player 2's shadow.
+[[patches.hook]]
+func = "us_func_800821E0"
+before_vram = 0x800823C0
+text = "bmh_coop_player1_draw_begin(rdram, ctx); // bmh: player colors"
+
+[[patches.hook]]
+func = "us_func_800821E0"
+before_vram = 0x800823F0
+text = "bmh_coop_player2_shadow(rdram, ctx); bmh_coop_player1_draw_begin(rdram, ctx); // bmh: co-op"
+
+# Player 1's color, then player 2's draw, after the player's two draws in the scene draw
 # (us_func_80087C58, us_func_80087D70).
 [[patches.hook]]
 func = "us_func_800821E0"
 before_vram = 0x800823C8
-text = "bmh_coop_player2_draw(rdram, ctx, 0); // bmh: co-op"
+text = "bmh_coop_player1_draw_end(rdram, ctx); bmh_coop_player2_draw(rdram, ctx, 0); // bmh: co-op"
 
 [[patches.hook]]
 func = "us_func_800821E0"
 before_vram = 0x800823F8
-text = "bmh_coop_player2_draw(rdram, ctx, 1); // bmh: co-op"
+text = "bmh_coop_player1_draw_end(rdram, ctx); bmh_coop_player2_draw(rdram, ctx, 1); // bmh: co-op"
 
 # The game clears every model slot (func_80019C84) when a stage loads: player
 # 2's model goes with them.

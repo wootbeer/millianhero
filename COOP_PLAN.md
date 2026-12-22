@@ -68,14 +68,21 @@ runs (Shared).
 ## Steps
 
 1. Done: player 2 on controller 2 runs, jumps and throws bombs in a stage,
-   drawn as a second Bomberman (Second Player, General tab), in both
+   drawn as a second Bomberman (Second Player, Co-op tab), in both
    versions.
 2. Done: player 2's own bombs, damage and deaths, Co-op Health (Shared or
    Separate) and Co-op Friendly Fire, and player 2's HUD rows, with the HUD
    at the window's edges in widescreen. Still to check: items player 2
    picks up, stage clear and game over.
-3. Colors: a color picker per player, the Bomberman model tinted when drawn.
-4. Local co-op menu: a Co-op tab with each player's name and color.
+3. Done: Player 1 Color and Player 2 Color (Co-op tab). The model's parts
+   take their 16-color palettes from segments the player's draw sets; after
+   each player's draw, the palettes its parts load are copied into the
+   display list (behind a branch over them), the suit's whites and greys
+   tinted and the pinks turned to an accent hue, and the segment commands
+   pointed at the copies (src/game/player_colors.cpp). Player 2's shadow:
+   the shadows' func_8006E1B4 run for it after the game's.
+4. The Co-op tab: done with Second Player, Co-op Health, Co-op Friendly Fire
+   and the colors. Names come with netplay.
 5. Netplay from the other ports (lockstep, deterministic mode, sessions, join
    codes, chat, names). Players in a game share a ROM version, as in PaxDino:
    the USA and Japanese versions' code differs, so they can't play each other
