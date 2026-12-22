@@ -1,0 +1,47 @@
+Vulkan memory model: enabled when the device supports it (core in Vulkan 1.2),
+for shaders that declare it: Lossless Scaling frame generation (lib/lsfg).
+
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -4054,6 +4054,15 @@
+             featuresChain = &robustnessFeatures;
+         }
+ 
++        // Core in Vulkan 1.2.
++        VkPhysicalDeviceVulkanMemoryModelFeatures memoryModelFeatures = {};
++        const bool memoryModelFound = (physicalDeviceProperties.apiVersion >= VK_API_VERSION_1_2);
++        if (memoryModelFound) {
++            memoryModelFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES;
++            memoryModelFeatures.pNext = featuresChain;
++            featuresChain = &memoryModelFeatures;
++        }
++
+         VkPhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeatures = {};
+         const bool bufferDeviceAddressFound = supportedOptionalExtensions.find(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) != supportedOptionalExtensions.end();
+         if (bufferDeviceAddressFound) {
+@@ -4155,6 +4164,14 @@
+             createDeviceChain = &robustnessFeatures;
+         }
+ 
++        vulkanMemoryModelSupported = memoryModelFound && memoryModelFeatures.vulkanMemoryModel;
++        if (vulkanMemoryModelSupported) {
++            memoryModelFeatures.vulkanMemoryModelDeviceScope = VK_FALSE;
++            memoryModelFeatures.vulkanMemoryModelAvailabilityVisibilityChains = VK_FALSE;
++            memoryModelFeatures.pNext = createDeviceChain;
++            createDeviceChain = &memoryModelFeatures;
++        }
++
+         const bool bufferDeviceAddressSupported = bufferDeviceAddressFeatures.bufferDeviceAddress;
+         if (bufferDeviceAddressSupported) {
+             bufferDeviceAddressFeatures.pNext = createDeviceChain;
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -426,6 +426,8 @@
+         // False on drivers without shaderSampledImageArrayNonUniformIndexing (Mali-G52): shaders then
+         // lose their NonUniform decorations (VulkanShader).
+         bool nonUniformSampledImageIndexing = true;
++        // Enabled when supported, for shaders that need it (Lossless Scaling frame generation).
++        bool vulkanMemoryModelSupported = false;
+ 
+         VulkanDevice(VulkanInterface *renderInterface, const std::string &preferredDeviceName);
+         ~VulkanDevice() override;

@@ -22,6 +22,8 @@ been played through on it yet. See [STATUS.md](STATUS.md).
 - Controller, fully remappable, and keyboard.
 - Texture packs: RT64 packs and Rice packs made for emulators.
 - CRT, Scanlines and LCD screen filters, and bloom.
+- Lossless Scaling frame generation (2x to 4x), with your own copy of
+  Lossless Scaling's `Lossless.dll` (Graphics tab, Load Lossless.dll).
 - Add to Steam from the launcher.
 - Portable: settings, saves and mods stay in the game's folder.
 - Command line options to start straight into the game, load a ROM or change

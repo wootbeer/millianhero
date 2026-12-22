@@ -60,6 +60,7 @@ namespace {
 // At the end of the Graphics tab.
 void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     graphics_options_added = true;
+    bmh::config::add_frame_generation_options(graphics);
     graphics.add_enum_option(screen_filter_id, "Screen Filter", "", screen_filter_options, 0);
     graphics.add_enum_option(bloom_id, "Bloom", "", bloom_options, 0);
     graphics.add_bool_option(

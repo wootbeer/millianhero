@@ -22,6 +22,9 @@ namespace bmh::config {
     // Screen Filter, Bloom and Texture Packs at the end of the Graphics tab
     // (src/main/graphics_config.cpp).
     void add_graphics_options(recomp::config::Config& graphics);
+    // Frame Generation: RT64's interpolation or Lossless Scaling's
+    // (src/main/frame_generation_config.cpp); from add_graphics_options().
+    void add_frame_generation_options(recomp::config::Config& graphics);
     uint32_t get_screen_filter();
     uint32_t get_bloom();
     // Hands Screen Filter and Bloom to RT64; once a frame.
