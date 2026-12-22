@@ -20,6 +20,21 @@ void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, uint32_t size
 // recomp.h (included after this header) defines.
 void bmh_frame_swap(uint8_t* rdram, void* ctx);
 
+// src/game/cheats.cpp: the Cheats and Hacks tabs' hooks into the game's own
+// checks (bmh.<version>.toml, "Cheats").
+// The save file's unlock bits (Gossick open: 0x2), as the game reads them.
+uint32_t bmh_cheat_unlock_bits(uint32_t bits);
+// The unlock bits the game stores for save slot `slot`, less the ones only a
+// cheat added, so the save keeps the player's own progress. slots: the first
+// slot's unlock byte.
+uint32_t bmh_cheat_store_unlock_bits(uint8_t* rdram, uint32_t slots, uint32_t slot, uint32_t bits);
+// Whether the save file has Other-Dimension Bomb n, as the game reads it.
+uint32_t bmh_cheat_has_bomb(uint32_t has);
+// Whether the world map shows Gossick (with Garaden cleared).
+uint32_t bmh_cheat_gossick_map(uint32_t shown);
+// The options screen's entries, enabled[0..4]: the three ??? modes are 1-3.
+void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled);
+
 #ifdef __cplusplus
 }
 #endif

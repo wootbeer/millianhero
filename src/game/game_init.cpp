@@ -1,19 +1,27 @@
 // What runs when a version of the game starts, once its code is set up
 // (GameEntry::on_init_callback, src/main/main.cpp), and once a frame.
+#include <atomic>
+#include <mutex>
+#include <unordered_map>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <vector>
 
 #include "recomp.h"
 
 #include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
 #include "bmh_debug_log.h"
+#include "bmh_cheats.h"
 
 extern "C" void recomp_run_ui_callbacks(uint8_t* rdram, recomp_context* ctx);
 
 namespace {
-    uint64_t frames = 0;
+    // Read by the input callback too.
+    std::atomic<uint64_t> frames{0};
 }
 
 bool bmh::debug_log_enabled() {
@@ -24,6 +32,76 @@ bool bmh::debug_log_enabled() {
     return enabled;
 }
 
+uint64_t bmh::frame_count() {
+    return frames;
+}
+
+namespace {
+    using debug_clock = std::chrono::steady_clock;
+    std::mutex segment_times_mutex;
+    std::unordered_map<uint32_t, debug_clock::time_point> segment_times;
+}
+
+void bmh::debug_input_segment_loaded(uint32_t rom) {
+    std::lock_guard lock(segment_times_mutex);
+    segment_times[rom] = debug_clock::now();
+}
+
+uint16_t bmh::debug_input(float* x, float* y) {
+    struct Press { uint32_t rom; uint64_t start, length; uint16_t buttons; int x, y; };
+    static const std::vector<Press> script = [] {
+        std::vector<Press> ret;
+        const char* text = std::getenv("BMH_DEBUG_INPUT");
+        while (text != nullptr && *text != '\0') {
+            Press p{};
+            unsigned int rom = 0, buttons = 0;
+            unsigned long long start = 0, length = 0;
+            const char* times = text;
+            const char* at = std::strchr(text, '@');
+            const char* end = std::strchr(text, ';');
+            if (at != nullptr && (end == nullptr || at < end)) {
+                std::sscanf(text, "%x", &rom);
+                times = at + 1;
+            }
+            if (std::sscanf(times, "%llu:%x:%llu:%d:%d", &start, &buttons, &length, &p.x, &p.y) >= 3) {
+                p.rom = rom;
+                p.start = start;
+                p.length = length;
+                p.buttons = (uint16_t)buttons;
+                ret.push_back(p);
+            }
+            text = (end != nullptr) ? end + 1 : nullptr;
+        }
+        return ret;
+    }();
+    if (script.empty()) {
+        return 0;
+    }
+    static const debug_clock::time_point started = debug_clock::now();
+    const debug_clock::time_point now = debug_clock::now();
+    uint16_t ret = 0;
+    std::lock_guard lock(segment_times_mutex);
+    for (const Press& p : script) {
+        debug_clock::time_point from = started;
+        if (p.rom != 0) {
+            auto found = segment_times.find(p.rom);
+            if (found == segment_times.end()) {
+                continue;
+            }
+            from = found->second;
+        }
+        const uint64_t ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(now - from).count();
+        if (ms >= p.start && ms < p.start + p.length) {
+            ret |= p.buttons;
+            if (p.x != 0 || p.y != 0) {
+                *x = p.x / 100.0f;
+                *y = p.y / 100.0f;
+            }
+        }
+    }
+    return ret;
+}
+
 void bmh::on_game_init(uint8_t* rdram, recomp_context* ctx) {
     (void)rdram;
     (void)ctx;
@@ -32,9 +110,10 @@ void bmh::on_game_init(uint8_t* rdram, recomp_context* ctx) {
 
 extern "C" void bmh_frame_swap(uint8_t* rdram, void* ctx) {
     recomp_run_ui_callbacks(rdram, static_cast<recomp_context*>(ctx));
+    bmh::cheats::on_frame(rdram);
     frames++;
     if (bmh::debug_log_enabled() && (frames <= 5 || frames % 300 == 0)) {
-        std::printf("[BMH] frame %llu\n", (unsigned long long)frames);
+        std::printf("[BMH] frame %llu\n", (unsigned long long)frames.load());
         std::fflush(stdout);
     }
 }

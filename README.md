@@ -22,6 +22,8 @@ been played through on it yet. See [STATUS.md](STATUS.md).
 - Controller, fully remappable, and keyboard.
 - Texture packs: RT64 packs and Rice packs made for emulators.
 - CRT, Scanlines and LCD screen filters, and bloom.
+- Cheats and Hacks tabs: the game's unlocks, and GameShark codes for both
+  versions.
 - Lossless Scaling frame generation (2x to 4x), with your own copy of
   Lossless Scaling's `Lossless.dll` (Graphics tab, Load Lossless.dll).
 - Add to Steam from the launcher.

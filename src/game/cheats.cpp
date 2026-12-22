@@ -1,0 +1,367 @@
+// What the Cheats and Hacks tabs do in the game (the tabs themselves:
+// src/main/cheats_config.cpp).
+//
+// The Cheats tab's unlocks change what the game's own checks answer
+// (bmh.<version>.toml, "Cheats"), so they never touch the save file: turning
+// one off shows the player's own progress again. The Hacks tab runs GameShark
+// codes once a frame, with each version's addresses: a code found for one
+// version is only listed for the other where the same code was found there
+// (tools: the game's code reading the same value, at both versions' addresses).
+#include "bmh_cheats.h"
+
+#include <atomic>
+#include <cstdlib>
+#include <unordered_map>
+
+#include "recomp.h"
+
+#include "bmh_recomp_hooks.h"
+#include "bmh_versions.h"
+
+namespace {
+    using bmh::cheats::Cheat;
+    using bmh::cheats::Tab;
+
+    // A GameShark code: 80 (write a byte), 81 (write two bytes), D0 (the next
+    // line only if the byte is equal), as text pairs "80165243", "0009".
+    using CodeText = std::vector<const char*>;
+
+    // The unlocks, which the hooks ask about.
+    enum class Unlock {
+        None,
+        Gossick,
+        SliderRace,
+        GoldenBomber,
+        TreasureHunt,
+        AllBombs,
+    };
+
+    struct Entry {
+        Cheat cheat;
+        Unlock unlock = Unlock::None;
+        // Hacks: each choice's code (choice 1 is codes[0]) per version. A
+        // version with no code for a choice leaves it alone.
+        std::vector<CodeText> us;
+        std::vector<CodeText> jp;
+        // Put the bytes back when turned off (flags the game doesn't set
+        // itself again, such as Debug Mode).
+        bool restore = false;
+    };
+
+    const char* usa_only = "<br/><br/>USA version only: no such code was found for the Japanese version.";
+
+    std::string codes_note(const CodeText& us, const CodeText& jp) {
+        auto lines = [](const CodeText& text) {
+            std::string ret;
+            for (size_t i = 0; i + 1 < text.size(); i += 2) {
+                if (!ret.empty()) {
+                    ret += "<br/>";
+                }
+                ret += std::string(text[i]) + " " + text[i + 1];
+            }
+            return ret;
+        };
+        std::string ret = "<br/><br/>GameShark code (USA):<br/><b>" + lines(us) + "</b>";
+        if (!jp.empty()) {
+            ret += "<br/>Japan:<br/><b>" + lines(jp) + "</b>";
+        }
+        return ret;
+    }
+
+    Entry toggle_hack(const char* id, const char* name, const std::string& description, CodeText us, CodeText jp, bool restore = false) {
+        Entry e;
+        e.cheat = { id, name, description + codes_note(us, jp) + (jp.empty() ? usa_only : ""), Tab::Hacks, {} };
+        e.us = { us };
+        e.jp = { jp };
+        e.restore = restore;
+        return e;
+    }
+
+    Entry unlock(const char* id, const char* name, const std::string& description, Unlock which) {
+        Entry e;
+        e.cheat = { id, name, description +
+            "<br/><br/>Your save file isn't changed: turning this off shows your own progress again.", Tab::Cheats, {} };
+        e.unlock = which;
+        return e;
+    }
+
+    const std::vector<Entry>& entries() {
+        static const std::vector<Entry> list = [] {
+            std::vector<Entry> ret;
+
+            // --- Cheats: the game's unlocks ---------------------------------
+            ret.push_back(unlock("unlock_gossick", "Unlock Gossick",
+                "Opens the hidden planet Gossick on the world map, as if you had all 24 Other-Dimension Bombs "
+                "and the best medal on every planet from Bomber to Garaden. Garaden must be cleared for the map "
+                "to show it.",
+                Unlock::Gossick));
+            ret.push_back(unlock("unlock_slider_race", "Unlock Slider Race",
+                "The first ??? on the Options screen: race a snowman on the Bomber Slider, with the best time "
+                "recorded. Normally unlocked by the best medal on 3 planets.",
+                Unlock::SliderRace));
+            ret.push_back(unlock("unlock_golden_bomber", "Unlock Golden Bomber",
+                "The second ??? on the Options screen: a gold card turns Bomberman into Gold Bomberman, and the "
+                "best score from three stages is recorded. Normally unlocked by the best medal on 5 planets.",
+                Unlock::GoldenBomber));
+            ret.push_back(unlock("unlock_treasure_hunt", "Unlock Millian's Treasure Hunt",
+                "The third ??? on the Options screen: find the 24 treasures a ship returning from Garaden "
+                "scattered around the planets. Normally unlocked by the best medal on every planet, Gossick "
+                "included (Japanese version: by clearing Gossick).",
+                Unlock::TreasureHunt));
+            ret.push_back(unlock("all_bombs", "All Other-Dimension Bombs",
+                "The game counts all 24 Other-Dimension Bombs as found, and none of them appear in the stages."
+                "<br/><br/>The GameShark code for this (USA: <b>88057495 00FF</b>, <b>88057496 00FF</b>, "
+                "<b>88057497 00FF</b>) writes them into the first save file for good.",
+                Unlock::AllBombs));
+
+            // --- Hacks: GameShark codes -------------------------------------
+            ret.push_back(toggle_hack("infinite_lives", "Infinite Lives", "Keeps your lives at 9.",
+                { "80165243", "0009" }, { "8016523D", "0009" }));
+            ret.push_back(toggle_hack("infinite_health", "Infinite Health", "Keeps your health full.",
+                { "80165244", "0004" }, { "8016523E", "0004" }));
+            ret.push_back(toggle_hack("extra_gems", "Extra Gems", "Sets your gems to 75 whenever they are at 0.",
+                { "D0165241", "0000", "80165241", "004B" }, { "D016523B", "0000", "8016523B", "004B" }));
+            {
+                Entry e;
+                e.cheat = { "fire_power", "Fire Power",
+                    "How far your bombs' blasts reach. Full is the game's highest; Max goes past it and may glitch."
+                    "<br/><br/>GameShark code (USA): <b>80165240 0003</b> (Full), <b>80165240 0008</b> (Max)"
+                    "<br/>Japan: <b>8016523A</b>",
+                    Tab::Hacks, { "Off", "Full", "Max" } };
+                e.us = { { "80165240", "0003" }, { "80165240", "0008" } };
+                e.jp = { { "8016523A", "0003" }, { "8016523A", "0008" } };
+                ret.push_back(e);
+            }
+            {
+                Entry e;
+                e.cheat = { "bomb_power", "Bomb Power",
+                    "How many bombs you can have out at once. Full is the game's highest; Max goes past it and may "
+                    "glitch."
+                    "<br/><br/>GameShark code (USA): <b>8016523F 0003</b> (Full), <b>8016523F 0008</b> (Max)"
+                    "<br/>Japan: <b>80165239</b>",
+                    Tab::Hacks, { "Off", "Full", "Max" } };
+                e.us = { { "8016523F", "0003" }, { "8016523F", "0008" } };
+                e.jp = { { "80165239", "0003" }, { "80165239", "0008" } };
+                ret.push_back(e);
+            }
+            {
+                Entry e;
+                e.cheat = { "score", "Score",
+                    "Keeps the stage's score at this. The best medal takes 10,000 or less on every stage."
+                    "<br/><br/>GameShark code (USA): <b>81177608 ????</b>, a tenth of the score shown"
+                    "<br/>Japan: <b>811775F4 ????</b>",
+                    Tab::Hacks, { "Off", "5,000", "10,000", "99,990" } };
+                e.us = { { "81177608", "01F4" }, { "81177608", "03E8" }, { "81177608", "270F" } };
+                e.jp = { { "811775F4", "01F4" }, { "811775F4", "03E8" }, { "811775F4", "270F" } };
+                ret.push_back(e);
+            }
+            ret.push_back(toggle_hack("moon_jump", "Moon Jump", "Hold L to rise, let go to land.",
+                { "D005A455", "0020", "81154178", "41CB", "D005A455", "0020", "D0154154", "0000", "80154154", "0040" },
+                { "D005A2F5", "0020", "81154178", "41CB", "D005A2F5", "0020", "D0154154", "0000", "80154154", "0040" }));
+            ret.push_back(toggle_hack("slower_gameplay", "Slower Gameplay", "Slows the game down.",
+                { "8016527F", "0003" }, {}, true));
+            ret.push_back(toggle_hack("debug_mode", "Debug Mode",
+                "The game's own debug mode. Pause in a stage and press L for the debug menu (No Damage, bomb and "
+                "fire counts, free movement, instant stage clear); Z + Start in a stage opens the map menu.",
+                { "8016E424", "0001" }, { "8016E41B", "0001" }, true));
+            ret.push_back(toggle_hack("debug_display", "Debug Display", "The game's debug information on screen.",
+                { "8016E3EC", "0001" }, { "8016E3E8", "0001" }, true));
+            ret.push_back(toggle_hack("sound_display", "Sound Display", "The game's sound debug information on screen.",
+                { "8016E3E4", "0001" }, { "8016E3E0", "0001" }, true));
+            ret.push_back(toggle_hack("levitate", "Levitate", "Hold Z to float.",
+                { "8016E40C", "0001" }, { "8016E40C", "0001" }, true));
+            ret.push_back(toggle_hack("high_jump", "High Jump", "Jump higher.",
+                { "8016E328", "0001" }, { "8016E2C8", "0001" }, true));
+            {
+                Entry e;
+                e.cheat = { "test_map", "Test Map",
+                    "Any stage you enter is one of the developers' test maps instead: a blank one, or one with "
+                    "every Other-Dimension Bomb (7B), a few items and enemies (7C) or every item (7E). Turn it off "
+                    "to play the stages again."
+                    "<br/><br/>GameShark code (USA): <b>80134801 0000</b>, <b>80134803 0006</b>, and "
+                    "<b>8016E42B 00??</b> for 7B, 7C, 7E<br/>Japan: <b>801334D1</b>, <b>801334D3</b>, <b>8016E423</b>",
+                    Tab::Hacks, { "Off", "Blank", "Bombs (7B)", "Items and Enemies (7C)", "All Items (7E)" } };
+                e.us = {
+                    { "80134801", "0000", "80134803", "0006" },
+                    { "80134801", "0000", "80134803", "0006", "8016E42B", "007B" },
+                    { "80134801", "0000", "80134803", "0006", "8016E42B", "007C" },
+                    { "80134801", "0000", "80134803", "0006", "8016E42B", "007E" },
+                };
+                e.jp = {
+                    { "801334D1", "0000", "801334D3", "0006" },
+                    { "801334D1", "0000", "801334D3", "0006", "8016E423", "007B" },
+                    { "801334D1", "0000", "801334D3", "0006", "8016E423", "007C" },
+                    { "801334D1", "0000", "801334D3", "0006", "8016E423", "007E" },
+                };
+                e.restore = true;
+                ret.push_back(e);
+            }
+            return ret;
+        }();
+        return list;
+    }
+
+    std::vector<std::atomic<uint32_t>>& wanted() {
+        static std::vector<std::atomic<uint32_t>> values(entries().size());
+        return values;
+    }
+
+    bool unlocked(Unlock which) {
+        const std::vector<Entry>& all = entries();
+        for (size_t i = 0; i < all.size(); i++) {
+            if (all[i].unlock == which) {
+                return wanted()[i].load() != 0;
+            }
+        }
+        return false;
+    }
+
+    struct Code {
+        uint8_t type;
+        uint32_t addr;
+        uint16_t value;
+    };
+
+    std::vector<Code> parse(const CodeText& text) {
+        std::vector<Code> ret;
+        for (size_t i = 0; i + 1 < text.size(); i += 2) {
+            const uint32_t word = (uint32_t)std::strtoul(text[i], nullptr, 16);
+            ret.push_back({ (uint8_t)(word >> 24), 0x80000000u | (word & 0xFFFFFF), (uint16_t)std::strtoul(text[i + 1], nullptr, 16) });
+        }
+        return ret;
+    }
+
+    // The game thread's state for each entry.
+    struct Applied {
+        uint32_t value = 0;
+        std::vector<std::vector<Code>> us;
+        std::vector<std::vector<Code>> jp;
+        std::unordered_map<uint32_t, uint8_t> saved; // the bytes before, for restore
+    };
+
+    std::vector<Applied>& applied() {
+        static std::vector<Applied> state = [] {
+            std::vector<Applied> ret(entries().size());
+            for (size_t i = 0; i < entries().size(); i++) {
+                for (const CodeText& text : entries()[i].us) {
+                    ret[i].us.push_back(parse(text));
+                }
+                for (const CodeText& text : entries()[i].jp) {
+                    ret[i].jp.push_back(parse(text));
+                }
+            }
+            return ret;
+        }();
+        return state;
+    }
+
+    uint8_t read8(uint8_t* rdram, uint32_t addr) {
+        return (uint8_t)MEM_B(0, (gpr)(int32_t)addr);
+    }
+
+    void write8(uint8_t* rdram, Applied& state, bool restore, uint32_t addr, uint8_t value) {
+        if (addr >= 0x80800000u) {
+            return;
+        }
+        if (restore) {
+            state.saved.emplace(addr, read8(rdram, addr));
+        }
+        MEM_B(0, (gpr)(int32_t)addr) = (int8_t)value;
+    }
+
+    void run_codes(uint8_t* rdram, Applied& state, bool restore, const std::vector<Code>& codes) {
+        for (size_t i = 0; i < codes.size(); i++) {
+            const Code& c = codes[i];
+            switch (c.type) {
+                case 0x80:
+                    write8(rdram, state, restore, c.addr, (uint8_t)c.value);
+                    break;
+                case 0x81:
+                    write8(rdram, state, restore, c.addr, (uint8_t)(c.value >> 8));
+                    write8(rdram, state, restore, c.addr + 1, (uint8_t)c.value);
+                    break;
+                case 0xD0:
+                    if (read8(rdram, c.addr) != (c.value & 0xFF)) {
+                        i++;
+                    }
+                    break;
+            }
+        }
+    }
+
+    void restore_bytes(uint8_t* rdram, Applied& state) {
+        for (auto& [addr, value] : state.saved) {
+            MEM_B(0, (gpr)(int32_t)addr) = (int8_t)value;
+        }
+        state.saved.clear();
+    }
+}
+
+const std::vector<Cheat>& bmh::cheats::list() {
+    static const std::vector<Cheat> list = [] {
+        std::vector<Cheat> ret;
+        for (const Entry& e : entries()) {
+            ret.push_back(e.cheat);
+        }
+        return ret;
+    }();
+    return list;
+}
+
+void bmh::cheats::set_value(size_t index, uint32_t value) {
+    if (index < wanted().size()) {
+        wanted()[index].store(value);
+    }
+}
+
+void bmh::cheats::on_frame(uint8_t* rdram) {
+    const bmh::Version version = bmh::running_version();
+    if (version == bmh::Version::None) {
+        return;
+    }
+    const std::vector<Entry>& all = entries();
+    std::vector<Applied>& state = applied();
+    for (size_t i = 0; i < all.size(); i++) {
+        const Entry& e = all[i];
+        Applied& s = state[i];
+        const uint32_t value = wanted()[i].load();
+        if (value != s.value && e.restore) {
+            restore_bytes(rdram, s);
+        }
+        s.value = value;
+        const std::vector<std::vector<Code>>& codes = (version == bmh::Version::US) ? s.us : s.jp;
+        if (value == 0 || value > codes.size()) {
+            continue;
+        }
+        run_codes(rdram, s, e.restore, codes[value - 1]);
+    }
+}
+
+// --- Hooks (bmh.<version>.toml) ----------------------------------------------
+
+extern "C" uint32_t bmh_cheat_unlock_bits(uint32_t bits) {
+    return bits | (unlocked(Unlock::Gossick) ? 0x2u : 0u);
+}
+
+extern "C" uint32_t bmh_cheat_store_unlock_bits(uint8_t* rdram, uint32_t slots, uint32_t slot, uint32_t bits) {
+    const uint32_t stored = read8(rdram, slots + (slot & 0xFF) * 0x78);
+    const uint32_t cheat_only = bmh_cheat_unlock_bits(0) & ~stored;
+    return bits & ~cheat_only;
+}
+
+extern "C" uint32_t bmh_cheat_has_bomb(uint32_t has) {
+    return unlocked(Unlock::AllBombs) ? 1 : has;
+}
+
+extern "C" uint32_t bmh_cheat_gossick_map(uint32_t shown) {
+    return unlocked(Unlock::Gossick) ? 1 : shown;
+}
+
+extern "C" void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled) {
+    const Unlock modes[] = { Unlock::SliderRace, Unlock::GoldenBomber, Unlock::TreasureHunt };
+    for (int i = 0; i < 3; i++) {
+        if (unlocked(modes[i])) {
+            MEM_B(1 + i, (gpr)(int32_t)enabled) = 1;
+        }
+    }
+}

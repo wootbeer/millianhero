@@ -146,6 +146,15 @@ there (STATUS.md round 2 has why that matters).
 
 ## Debugging
 
+`BMH_DEBUG_INPUT` plays a controller script, to test without a controller
+(include/bmh_debug_log.h). For example, on the USA version, to skip the intro,
+press Start on the title and open Options:
+
+```bash
+BMH_DEBUG_INPUT="5000:1000:150;6500:1000:150;8000:1000:150;B69820@1500:1000:150;153B70@2500:0:150:0:-100;153B70@3100:0:150:0:-100;153B70@3700:0:150:0:-100;153B70@4300:0:150:0:-100;153B70@5200:8000:150"
+```
+
+
 - `BMH_DEBUG_LOG=1` in the environment prints each segment the game loads and
   a running frame count to the console (or `log.txt`).
 - `python3 tools/find_spin_loops.py <rom> BMHSyms/bmh.<version>.syms.toml`

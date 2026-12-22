@@ -50,3 +50,36 @@ value = 0x00001025
 func = "us_func_8000DA70"
 vram = 0x8000DB1C
 value = 0x0328082A
+
+# --- Cheats -------------------------------------------------------------------
+# The Cheats tab's unlocks change what the game's checks answer
+# (src/game/cheats.cpp); the save file keeps the player's own progress.
+# us_func_800253EC returns save slot a0's unlock bits (0x2: Gossick open).
+[[patches.hook]]
+func = "us_func_800253EC"
+before_vram = 0x80025420
+text = "ctx->r2 = bmh_cheat_unlock_bits((uint32_t)ctx->r2); // bmh: cheats"
+
+# ...and us_func_80025428 stores them (a1): less the bits only a cheat added.
+[[patches.hook]]
+func = "us_func_80025428"
+before_vram = 0x8002542C
+text = "ctx->r5 = bmh_cheat_store_unlock_bits(rdram, 0x80057494, (uint32_t)ctx->r4, (uint32_t)ctx->r5); // bmh: cheats"
+
+# Whether save slot a0 has Other-Dimension Bomb a1.
+[[patches.hook]]
+func = "us_func_80025460"
+before_vram = 0x800254E0
+text = "ctx->r2 = bmh_cheat_has_bomb((uint32_t)ctx->r2); // bmh: cheats"
+
+# The world map: Gossick is shown with its unlock bit and Garaden cleared (v0).
+[[patches.hook]]
+func = "us_ovl_14C540_80331D78"
+before_vram = 0x80331DC8
+text = "ctx->r2 = bmh_cheat_gossick_map((uint32_t)ctx->r2); // bmh: cheats"
+
+# The options screen: the entries it enables by medals, at 0x80334498.
+[[patches.hook]]
+func = "us_ovl_15C0D0_80331350"
+before_vram = 0x8033147C
+text = "bmh_cheat_extra_modes(rdram, 0x80334498); // bmh: cheats"

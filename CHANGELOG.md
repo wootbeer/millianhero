@@ -10,6 +10,12 @@
 - Frame Generation (Graphics tab): RT64's interpolation, or Lossless Scaling's
   frame generation from your own Lossless.dll (Vulkan).
 
+- Cheats tab: Unlock Gossick, Slider Race, Golden Bomber, Millian's Treasure
+  Hunt and All Other-Dimension Bombs, without changing the save file.
+- Hacks tab: GameShark codes as options for both versions (Infinite Lives and
+  Health, Extra Gems, Fire and Bomb Power, Score, Moon Jump, Debug Mode, Debug
+  and Sound Display, Levitate, High Jump, Test Map), and Slower Gameplay (USA).
+
 ### Fixed
 - Crackling audio: the game kept only a few milliseconds of sound queued,
   less than the sound device takes at a time, so it played short gaps.

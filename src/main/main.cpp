@@ -43,6 +43,7 @@
 #include "recompui/renderer.h"
 #include "recompui/config.h"
 #include "bmh_debug_log.h"
+#include "bmh_cheats.h"
 #include "util/file.h"
 
 #include "recompinput/input_mapping.h"
@@ -374,7 +375,16 @@ static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out,
     if (player_index != 0) {
         return false;
     }
-    const bool got = recompinput::profiles::get_n64_input(player_index, buttons_out, x_out, y_out);
+    bool got = recompinput::profiles::get_n64_input(player_index, buttons_out, x_out, y_out);
+    // BMH_DEBUG_INPUT (include/bmh_debug_log.h).
+    float x = *x_out, y = *y_out;
+    const uint16_t scripted = bmh::debug_input(&x, &y);
+    if (scripted != 0 || x != *x_out || y != *y_out) {
+        *buttons_out |= scripted;
+        *x_out = x;
+        *y_out = y;
+        got = true;
+    }
 #if defined(__ANDROID__)
     if ((player_index == 0) && !recompinput::game_input_disabled()) {
         bmh::android::add_touch_input(buttons_out, x_out, y_out);
@@ -547,6 +557,7 @@ int main(int argc, char** argv) {
     bmh::config::add_touch_options(recompui::config::create_config_tab("Touch", "touch_controls", false));
 #endif
     recompui::config::create_sound_tab();
+    bmh::cheats::add_tabs();
     recompui::config::create_mods_tab();
     recompui::config::finalize();
     // Settings from the command line, --rom and --game's short names (src/main/command_line.cpp).
