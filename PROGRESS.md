@@ -20,15 +20,21 @@ and leave the game's own behaviour, look and balance alone.
   loader.
 - **First boot**: both versions boot and play the intro (STATUS.md round 2).
 - **Busy-wait loops**: none in this game (`tools/find_spin_loops.py`).
+- **Save type**: EEPROM 4 Kbit, confirmed. The game's save code
+  (func_8001F790 and func_8001F810 in the USA version) only goes on when
+  osEepromProbe reports a 4 Kbit EEPROM (1), and its save is 512 bytes.
+- **Widescreen**: RT64's Expand fills the window, and the HUD moves out to
+  its edges (src/game/hud.cpp).
+- **Music and sound effect volumes** on the Sound tab
+  (src/main/sound_volumes.cpp), each player's own in netplay: the audio
+  heap and the audio thread's stack are left out of the sync check.
 
 ## Next
 
 - Title screen and in-game, with a controller, in both versions; a test on
   real GPUs (Windows) by the owner.
-- Save type: confirm EEPROM 4 Kbit.
 - Exact game timing: the game's logic rate kept at higher framerates (bomb
   fuses and other timers measured against the N64), then frame
   interpolation and low input lag.
 - The Japanese version with the USA version's English text.
 - The European version, given a ROM.
-- Widescreen.

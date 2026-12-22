@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "recomp.h"
+
+#include "bmh_config.h"
 #include "ultramodern/ultramodern.hpp"
 
 #include "bmh_recomp_hooks.h"
@@ -128,6 +130,7 @@ extern "C" void bmh_frame_swap(uint8_t* rdram, void* ctx) {
     bmh_sync_frame(rdram);
     recomp_run_ui_callbacks(rdram, static_cast<recomp_context*>(ctx));
     bmh::cheats::on_frame(rdram);
+    bmh::config::update_sound_volumes(rdram, static_cast<recomp_context*>(ctx));
     frames++;
     if (bmh::debug_log_enabled() && (frames <= 5 || frames % 300 == 0)) {
         std::printf("[BMH] frame %llu\n", (unsigned long long)frames.load());

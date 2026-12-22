@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "librecomp/config.hpp"
+#include "recomp.h"
 
 // The game's own options: General tab (src/main/game_config.cpp) and the
 // Graphics tab's additions (src/main/graphics_config.cpp).
@@ -17,6 +18,12 @@ namespace bmh::config {
     // The Co-op tab (src/main/coop_config.cpp): call before
     // recompui::config::finalize().
     void add_coop_tab();
+
+    // The Sound tab's Music Volume and Sound Effects Volume
+    // (src/main/sound_volumes.cpp), and applying a change of Music Volume
+    // to the music playing (each frame, from the game's thread).
+    void add_sound_volume_options(recomp::config::Config& sound);
+    void update_sound_volumes(uint8_t* rdram, recomp_context* ctx);
     // Second Player (src/main/second_player.cpp).
     bool get_second_player();
     // Co-op Health (General tab): Shared (true) or Separate.

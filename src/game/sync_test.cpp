@@ -16,6 +16,8 @@
 #include <cstring>
 
 #include "recomp.h"
+
+#include "bmh_versions.h"
 #include "ultramodern/ultramodern.hpp"
 #include <vector>
 
@@ -82,7 +84,34 @@ namespace {
         { 0x80200000, 0x8024B000 },
     };
 
+    // The audio heap (alHeapInit's base and size, kept by the game at boot):
+    // the sequence and sound players' state, which the Sound tab's volumes
+    // change (src/main/sound_volumes.cpp) and nothing in play reads. And the
+    // audio thread's stack (its osCreateThread, USA 0x8000D7C4, Japan
+    // 0x8000D5C4), where it works out the voices' volumes.
+    uint32_t audio_heap[2] = { 0, 0 };
+    uint32_t audio_stack[2] = { 0, 0 };
+
+    void find_audio_heap(const uint8_t* rdram) {
+        uint32_t at = 0;
+        switch (bmh::running_version()) {
+            case bmh::Version::US: at = 0x80052E98; audio_stack[0] = 0x80053408; break;
+            case bmh::Version::JP: at = 0x80052D38; audio_stack[0] = 0x800532A8; break;
+            default: return;
+        }
+        audio_stack[1] = audio_stack[0] + 0x2000;
+        const uint32_t base = *reinterpret_cast<const uint32_t*>(rdram + (at - 0x80000000u));
+        const uint32_t size = *reinterpret_cast<const uint32_t*>(rdram + (at + 4 - 0x80000000u));
+        if (base >= 0x80000000u && base < 0x80800000u && size != 0 && size < 0x400000u) {
+            audio_heap[0] = base;
+            audio_heap[1] = base + size;
+        }
+    }
+
     bool is_skipped(uint32_t addr) {
+        if ((addr >= audio_heap[0] && addr < audio_heap[1]) || (addr >= audio_stack[0] && addr < audio_stack[1])) {
+            return true;
+        }
         for (const auto& range : kSkipped) {
             if (addr >= range[0] && addr < range[1]) {
                 return true;
@@ -115,6 +144,7 @@ extern "C" uint64_t bmh_sync_rdram_hash(void) {
         return 0; // before the first frame
     }
     ultramodern::wait_for_deterministic_tasks();
+    find_audio_heap(bmh_sync_rdram);
     uint64_t h = 0;
     for (uint32_t i = 0; i < kChunks; i++) {
         h = (h ^ hash_chunk(bmh_sync_rdram + i * kChunkSize, 0x80000000u + i * kChunkSize)) * 0x100000001B3ull;
@@ -157,6 +187,7 @@ extern "C" void bmh_sync_frame(uint8_t* rdram) {
     uint64_t retraces = ultramodern::deterministic_vi_count();
     std::fwrite(header, sizeof(header), 1, sync_file);
     std::fwrite(&retraces, sizeof(retraces), 1, sync_file);
+    find_audio_heap(rdram);
     uint64_t hashes[kChunks];
     for (uint32_t i = 0; i < kChunks; i++) {
         hashes[i] = hash_chunk(rdram + i * kChunkSize, 0x80000000u + i * kChunkSize);

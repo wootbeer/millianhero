@@ -7,6 +7,9 @@
   into one build, with the launcher, settings, texture packs, screen filters
   and bloom, and the Android build.
 
+- Sound tab: Music Volume and Sound Effects Volume, each player's own in
+  netplay.
+
 - Frame Generation (Graphics tab): RT64's interpolation, or Lossless Scaling's
   frame generation from your own Lossless.dll (Vulkan).
 

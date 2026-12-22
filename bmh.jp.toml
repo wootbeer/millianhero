@@ -175,3 +175,17 @@ text = "    bmh_coop_bombs_end(rdram, ctx); // bmh: co-op"
 func = "jp_func_80069FEC"
 before_vram = 0x8006A0A8
 text = "bmh_cheat_level_chosen(rdram, 0x8016E420); // bmh: cheats"
+
+# --- Sound volumes ---------------------------------------------------------------
+# The Sound tab's Music Volume and Sound Effects Volume scale the volume the
+# game gives the music's sequence player and each sound effect
+# (src/main/sound_volumes.cpp).
+[[patches.hook]]
+func = "jp_alSeqpSetVol"
+before_vram = 0x800344F0
+text = "ctx->r5 = (gpr)(int32_t)bmh_music_volume(rdram, (uint32_t)ctx->r4, (uint32_t)ctx->r5); // bmh: sound volumes"
+
+[[patches.hook]]
+func = "jp_alSndpSetVol"
+before_vram = 0x80035250
+text = "ctx->r5 = (gpr)(int32_t)bmh_effects_volume((uint32_t)ctx->r5); // bmh: sound volumes"

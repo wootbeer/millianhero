@@ -20,6 +20,11 @@ void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, uint32_t size
 // recomp.h (included after this header) defines.
 void bmh_frame_swap(uint8_t* rdram, void* ctx);
 
+// src/main/sound_volumes.cpp: the Sound tab's volumes, at the start of
+// alSeqpSetVol and alSndpSetVol (bmh.<version>.toml, "Sound volumes").
+uint32_t bmh_music_volume(uint8_t* rdram, uint32_t player, uint32_t volume);
+uint32_t bmh_effects_volume(uint32_t volume);
+
 // src/game/cheats.cpp: the Cheats and Hacks tabs' hooks into the game's own
 // checks (bmh.<version>.toml, "Cheats").
 // The save file's unlock bits (Gossick open: 0x2), as the game reads them.
