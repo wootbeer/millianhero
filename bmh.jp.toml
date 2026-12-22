@@ -189,3 +189,11 @@ text = "ctx->r5 = (gpr)(int32_t)bmh_music_volume(rdram, (uint32_t)ctx->r4, (uint
 func = "jp_alSndpSetVol"
 before_vram = 0x80035250
 text = "ctx->r5 = (gpr)(int32_t)bmh_effects_volume((uint32_t)ctx->r5); // bmh: sound volumes"
+
+# --- English text --------------------------------------------------------------------
+# The Japanese version with the USA version's English text: the intro's
+# string, as it's drawn (src/game/english_text.cpp). Japanese version only.
+[[patches.hook]]
+func = "jp_func_8005C15C"
+before_vram = 0x8005C15C
+text = "bmh_english_intro_text(rdram); // bmh: English text"

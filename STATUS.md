@@ -190,9 +190,20 @@ swapped whole), drawn with the USA font the title's file now brings. Strings
 held with the code need their own replacement: where the Japanese version
 draws a string, the USA version's matching string instead, from the two
 versions' string tables matched up (the way the cheats' addresses were
-matched, through twin functions). Still to check: the area select, the
-cutscenes' text and the intro's strings, then a real option on the launcher
-or the General tab.
+matched, through twin functions). 
+
+The intro's strings are the first held with the code to be replaced: the
+two versions' tables (USA 0x8010289C, Japan 0x80102630, matched through twin
+functions, 7 strings each) and the string the intro shows (USA 0x801347E8,
+Japan 0x801334B8). At the start of the Japanese text drawing
+(jp_func_8005C15C, twin of us_func_8005C2BC) the string about to be drawn,
+when it's one of the Japanese table's, becomes the USA one, copied from the
+USA ROM into the runtime's heap (past the game's 8 MB). It runs and the intro
+plays through with no crash; the strings on screen are still to be seen
+(not caught in a capture yet). Still to check: the area select, the
+cutscenes' text, the file select's message box, then a real option on the
+launcher or the General tab, and netplay (both players need the same text,
+or the string pointer differs).
 
 What was found first:
 

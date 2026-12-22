@@ -25,6 +25,11 @@ void bmh_frame_swap(uint8_t* rdram, void* ctx);
 uint32_t bmh_music_volume(uint8_t* rdram, uint32_t player, uint32_t volume);
 uint32_t bmh_effects_volume(uint32_t volume);
 
+// src/game/english_text.cpp: the Japanese version with English text, at the
+// start of the intro's text drawing (bmh.jp.toml only: the USA version has
+// its own English).
+void bmh_english_intro_text(uint8_t* rdram);
+
 // src/game/cheats.cpp: the Cheats and Hacks tabs' hooks into the game's own
 // checks (bmh.<version>.toml, "Cheats").
 // The save file's unlock bits (Gossick open: 0x2), as the game reads them.

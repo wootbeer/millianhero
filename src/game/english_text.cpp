@@ -12,11 +12,13 @@
 #include <mutex>
 #include <vector>
 
+#include "librecomp/addresses.hpp"
 #include "librecomp/game.hpp"
 #include "recomp.h"
 
 #include "bmh_debug_log.h"
 #include "bmh_english_text.h"
+#include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
 
 namespace {
@@ -49,6 +51,78 @@ namespace {
         return us_rom;
     }
 
+    // The intro's strings, in the game segment (the decomp's Demo_ text):
+    // a table of 7 pointers, each to a header (0x0C bytes, the number of
+    // lines at 0x08) and 16-bit glyph numbers, -1 ending each line.
+    constexpr uint32_t kIntroCount = 7;
+    constexpr uint32_t kUsGameRom = 0x4DFF0, kUsGameRam = 0x8005BAD0;
+    constexpr uint32_t kUsIntroTable = 0x8010289C, kJpIntroTable = 0x80102630;
+    constexpr uint32_t kJpIntroShown = 0x801334B8; // the string the intro shows (USA 0x801347E8)
+    uint32_t jp_intro[kIntroCount] = {};
+    uint32_t en_intro[kIntroCount] = {};
+    bool intro_ready = false, intro_tried = false;
+
+    uint32_t rom_word(const std::vector<uint8_t>& rom, uint32_t at) {
+        return (uint32_t)rom[at] << 24 | (uint32_t)rom[at + 1] << 16 | (uint32_t)rom[at + 2] << 8 | rom[at + 3];
+    }
+
+    uint32_t read32(uint8_t* rdram, uint32_t addr) {
+        return *reinterpret_cast<uint32_t*>(rdram + (addr - 0x80000000u));
+    }
+
+    void write32(uint8_t* rdram, uint32_t addr, uint32_t value) {
+        *reinterpret_cast<uint32_t*>(rdram + (addr - 0x80000000u)) = value;
+    }
+
+    // Copies the USA version's intro strings beside the game's memory (the
+    // runtime's heap, past what the game uses) and notes where each went.
+    void prepare_intro(uint8_t* rdram) {
+        intro_tried = true;
+        const std::vector<uint8_t>& us = usa_rom();
+        if (us.empty()) {
+            return;
+        }
+        auto rom_at = [](uint32_t ram) { return ram - kUsGameRam + kUsGameRom; };
+        uint32_t start[kIntroCount], size[kIntroCount], total = 0;
+        for (uint32_t i = 0; i < kIntroCount; i++) {
+            start[i] = rom_at(rom_word(us, rom_at(kUsIntroTable + 4 * i)));
+            if (start[i] + 0x0C > us.size()) {
+                return;
+            }
+            // The header's line count, then glyphs up to that many line ends.
+            int lines = (int16_t)(us[start[i] + 8] << 8 | us[start[i] + 9]);
+            uint32_t at = start[i] + 0x0C;
+            while (lines > 0 && at + 2 <= us.size() && at - start[i] < 0x1000) {
+                if ((int16_t)(us[at] << 8 | us[at + 1]) == -1) {
+                    lines--;
+                }
+                at += 2;
+            }
+            if (lines != 0) {
+                return;
+            }
+            size[i] = (at - start[i] + 3) & ~3u;
+            total += size[i];
+        }
+        uint8_t* buffer = static_cast<uint8_t*>(recomp::alloc(rdram, total));
+        if (buffer == nullptr) {
+            return;
+        }
+        uint32_t addr = 0x80000000u + (uint32_t)(buffer - rdram);
+        for (uint32_t i = 0; i < kIntroCount; i++) {
+            jp_intro[i] = read32(rdram, kJpIntroTable + 4 * i);
+            en_intro[i] = addr;
+            for (uint32_t b = 0; b < size[i]; b++) {
+                rdram[((addr + b) - 0x80000000u) ^ 3] = us[start[i] + b];
+            }
+            addr += size[i];
+        }
+        intro_ready = true;
+        if (bmh::debug_log_enabled()) {
+            std::fprintf(stderr, "[BMH TEXT] the intro's %u strings from the USA ROM, 0x%X bytes\n", kIntroCount, total);
+        }
+    }
+
     bool wanted() {
         // For now a test switch; the option comes once the files are checked.
         static const bool on = std::getenv("BMH_ENGLISH_TEXT") != nullptr;
@@ -75,5 +149,27 @@ void bmh::english_text::segment_loaded(uint8_t* rdram, uint32_t rom, uint32_t ra
             std::fprintf(stderr, "[BMH TEXT] ROM 0x%06X at 0x%08X: the USA version's 0x%06X instead\n", rom, ram, s.us_rom);
         }
         return;
+    }
+}
+
+// At the start of the intro's text drawing (jp_func_8005C15C, bmh.jp.toml):
+// the string it's about to draw, when it's one of the Japanese version's own,
+// becomes the USA version's.
+extern "C" void bmh_english_intro_text(uint8_t* rdram) {
+    if (bmh::running_version() != bmh::Version::JP || !wanted()) {
+        return;
+    }
+    if (!intro_tried) {
+        prepare_intro(rdram);
+    }
+    if (!intro_ready) {
+        return;
+    }
+    const uint32_t shown = read32(rdram, kJpIntroShown);
+    for (uint32_t i = 0; i < kIntroCount; i++) {
+        if (shown == jp_intro[i]) {
+            write32(rdram, kJpIntroShown, en_intro[i]);
+            return;
+        }
     }
 }
