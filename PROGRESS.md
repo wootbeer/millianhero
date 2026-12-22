@@ -33,8 +33,13 @@ and leave the game's own behaviour, look and balance alone.
 
 - Title screen and in-game, with a controller, in both versions; a test on
   real GPUs (Windows) by the owner.
-- Exact game timing: the game's logic rate kept at higher framerates (bomb
-  fuses and other timers measured against the N64), then frame
-  interpolation and low input lag.
+- Exact game timing. Found so far: the scheduler wakes the game on every
+  retrace (osViSetEvent with a count of 1, from func_80001CF0) and the game
+  runs one frame of logic per wake, with no frame delta, so it is never
+  faster than 60 updates a second; the runtime's retraces stay at 60 Hz
+  whatever the display's rate, and RT64 interpolates the frames in between.
+  Still to do: the N64's own slowdown in heavy scenes isn't reproduced, and
+  bomb fuses and other timers would need measuring on real hardware to
+  compare.
 - The Japanese version with the USA version's English text.
 - The European version, given a ROM.
