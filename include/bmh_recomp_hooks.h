@@ -38,6 +38,11 @@ void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled);
 // src/game/coop.cpp: around the player's update in a stage.
 void bmh_coop_before_player(uint8_t* rdram, void* ctx);
 void bmh_coop_after_player(uint8_t* rdram, void* ctx);
+// Player 2's update and draw, after player 1's.
+void bmh_coop_player2_update(uint8_t* rdram, void* ctx);
+void bmh_coop_player2_draw(uint8_t* rdram, void* ctx, int pass);
+// The game cleared every model slot (a stage loads).
+void bmh_coop_slots_cleared(uint8_t* rdram, void* ctx);
 
 #ifdef __cplusplus
 }

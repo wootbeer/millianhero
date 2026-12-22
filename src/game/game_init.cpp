@@ -47,11 +47,10 @@ void bmh::debug_input_segment_loaded(uint32_t rom) {
     segment_times[rom] = debug_clock::now();
 }
 
-uint16_t bmh::debug_input(float* x, float* y) {
+uint16_t bmh::debug_input(int port, float* x, float* y) {
     struct Press { uint32_t rom; uint64_t start, length; uint16_t buttons; int x, y; };
-    static const std::vector<Press> script = [] {
+    auto parse = [](const char* text) {
         std::vector<Press> ret;
-        const char* text = std::getenv("BMH_DEBUG_INPUT");
         while (text != nullptr && *text != '\0') {
             Press p{};
             unsigned int rom = 0, buttons = 0;
@@ -73,7 +72,12 @@ uint16_t bmh::debug_input(float* x, float* y) {
             text = (end != nullptr) ? end + 1 : nullptr;
         }
         return ret;
-    }();
+    };
+    static const std::vector<Press> scripts[2] = { parse(std::getenv("BMH_DEBUG_INPUT")), parse(std::getenv("BMH_DEBUG_INPUT2")) };
+    if (port < 0 || port > 1) {
+        return 0;
+    }
+    const std::vector<Press>& script = scripts[port];
     if (script.empty()) {
         return 0;
     }

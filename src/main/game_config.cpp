@@ -7,6 +7,7 @@
 
 namespace {
     const std::string rumble_pak_id = "rumble_pak";
+    const std::string second_player_id = "second_player";
 
     // Looked up by id on each read: the Config& create_general_tab() returns
     // lives in a container that moves when later tabs are created, so a
@@ -26,6 +27,18 @@ void bmh::config::add_general_options(recomp::config::Config& general) {
         true
     );
 
+    general.add_bool_option(
+        second_player_id,
+        "Second Player",
+        "A second Bomberman for a second controller: the next controller that presses a button "
+        "after player 1's joins as player 2, with the same controller bindings, and appears "
+        "beside player 1 in the stage. Player 1 keeps the keyboard, the mouse and every other "
+        "controller, and the camera."
+        "<br/><br/>"
+        "Player 2 leaves when this is turned off or their controller is disconnected.",
+        false
+    );
+
     // Shown on the Controls tab, above the mappings, instead
     // (lib-patches/RecompFrontend/0002).
     recompui::config::show_option_on_controls_tab(recompui::config::general::id, recompui::config::general::options::joystick_deadzone);
@@ -36,6 +49,13 @@ bool bmh::config::get_rumble_pak() {
         return false;
     }
     return std::get<bool>(recompui::config::get_general_config().get_option_value(rumble_pak_id));
+}
+
+bool bmh::config::get_second_player() {
+    if (!options_added) {
+        return false;
+    }
+    return std::get<bool>(recompui::config::get_general_config().get_option_value(second_player_id));
 }
 
 #if defined(__ANDROID__)

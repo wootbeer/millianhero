@@ -155,6 +155,11 @@ BMH_DEBUG_INPUT="5000:1000:150;6500:1000:150;8000:1000:150;B69820@1500:1000:150;
 ```
 
 
+`BMH_DEBUG_INPUT2` is the same for controller 2 (Second Player), and
+`BMH_COOP=1` adds the second Bomberman without the Second Player option (a
+larger number makes it leave after that many stage updates;
+src/game/coop.cpp).
+
 - `BMH_DEBUG_LOG=1` in the environment prints each segment the game loads and
   a running frame count to the console (or `log.txt`).
 - `python3 tools/find_spin_loops.py <rom> BMHSyms/bmh.<version>.syms.toml`

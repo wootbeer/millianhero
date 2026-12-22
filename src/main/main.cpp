@@ -44,6 +44,7 @@
 #include "recompui/config.h"
 #include "bmh_debug_log.h"
 #include "bmh_cheats.h"
+#include "bmh_second_player.h"
 #include "util/file.h"
 
 #include "recompinput/input_mapping.h"
@@ -353,9 +354,18 @@ static void set_frequency(uint32_t frequency) {
 
 // --- Input ------------------------------------------------------------
 
-// Port 1 only: the game is single player. Saves are on the cartridge's
-// EEPROM, so the only pak is the Rumble Pak.
+// Port 1 is player 1. Port 2 is always plugged in, since the game looks for
+// controllers only when it starts: it reads player 2's controller (Second
+// Player, src/main/second_player.cpp) once one joins, for the second
+// Bomberman (src/game/coop.cpp); the game itself never looks at it. Saves are
+// on the cartridge's EEPROM, so the only pak is the Rumble Pak.
 static ultramodern::input::connected_device_info_t get_connected_device_info(int controller_num) {
+    if (controller_num == 1) {
+        return ultramodern::input::connected_device_info_t{
+            .connected_device = ultramodern::input::Device::Controller,
+            .connected_pak = ultramodern::input::Pak::None,
+        };
+    }
     if (controller_num != 0) {
         return ultramodern::input::connected_device_info_t{
             .connected_device = ultramodern::input::Device::None,
@@ -368,17 +378,27 @@ static ultramodern::input::connected_device_info_t get_connected_device_info(int
     };
 }
 
-// The game's controller reads: port 1 is the keyboard and every controller;
-// the others don't answer. On Android it also gets the on-screen touch
-// controls, unless one of the game's menus has the input.
+// The game's controller reads. Port 1 is player 1 (the keyboard, the mouse
+// and every controller but player 2's); port 2, player 2's controller (empty
+// until one joins); the others don't answer. On Android player 1 also gets
+// the on-screen touch controls, unless one of the game's menus has the input.
 static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out, float* y_out) {
-    if (player_index != 0) {
+    bool got = false;
+    if (player_index == 0) {
+        bmh::second_player::update();
+        got = recompinput::profiles::get_n64_input(player_index, buttons_out, x_out, y_out);
+    }
+    else if (player_index == 1) {
+        if (bmh::second_player::joined()) {
+            got = recompinput::profiles::get_n64_input(player_index, buttons_out, x_out, y_out);
+        }
+    }
+    else {
         return false;
     }
-    bool got = recompinput::profiles::get_n64_input(player_index, buttons_out, x_out, y_out);
-    // BMH_DEBUG_INPUT (include/bmh_debug_log.h).
+    // BMH_DEBUG_INPUT, BMH_DEBUG_INPUT2 (include/bmh_debug_log.h).
     float x = *x_out, y = *y_out;
-    const uint16_t scripted = bmh::debug_input(&x, &y);
+    const uint16_t scripted = bmh::debug_input(player_index, &x, &y);
     if (scripted != 0 || x != *x_out || y != *y_out) {
         *buttons_out |= scripted;
         *x_out = x;

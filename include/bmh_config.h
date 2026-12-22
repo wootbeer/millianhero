@@ -11,6 +11,8 @@ namespace bmh::config {
     void add_general_options(recomp::config::Config& general);
 
     bool get_rumble_pak();
+    // Second Player (src/main/second_player.cpp).
+    bool get_second_player();
 
 #if defined(__ANDROID__)
     // Fills the Touch tab (Android): the on-screen buttons

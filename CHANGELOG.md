@@ -15,6 +15,9 @@
 - Hacks tab: GameShark codes as options for both versions (Infinite Lives and
   Health, Extra Gems, Fire and Bomb Power, Score, Moon Jump, Debug Mode, Debug
   and Sound Display, Levitate, High Jump, Test Map), and Slower Gameplay (USA).
+- Second Player (General tab, first step of co-op): a second controller joins
+  as a second Bomberman, who runs, jumps and throws bombs beside player 1 in
+  the stages. Player 1 keeps the camera. Both versions.
 
 ### Fixed
 - Crackling audio: the game kept only a few milliseconds of sound queued,

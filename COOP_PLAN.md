@@ -7,44 +7,61 @@ color for their Bomberman and has a name, shown on screen and in the chat.
 
 ## How the second Bomberman works: a context swap
 
-The player is `gObjects[0]` (USA `0x80154150`); the game updates it once a
-frame in the stage's update (USA `func_80024744`, calling the player update
-`func_80087994` at `0x800249A0`; Japan `func_80024544` / `func_80087A24` at
-`0x800247A0`), and draws it with `func_80087B1C`. Input reaches the player
-through `UpdateActiveController(port)`, which copies one port's buttons and
-stick into the "active" controller globals.
+The player is `gObjects[0]` with its arm/wind object `gObjects[1]` (`0x80154150`
+in both versions). The stage update (USA `func_80024744`, Japan
+`func_80024544`) runs the player update (USA `func_80087994`, Japan
+`func_80087A24`) once a frame; the scene draw (USA `func_800821E0`, Japan
+`func_800822C0`) draws the player with `func_80087C58` and `func_80087D70`
+(Japan `func_80087CE8`, `func_80087E00`). Input reaches the player through
+`UpdateActiveController(port)`, which copies one port's buttons and stick into
+the "active" controller globals.
 
-Player 2 runs the same update and draw a second time: save player 1's state,
-put player 2's in, point the active controller at port 2, run the update (and
-later the draw), then swap back. The camera update is kept to player 1.
+Player 2 (src/game/coop.cpp) runs the same update and draws a second time:
+save player 1's state, put player 2's in, make port 2 the active controller,
+run the update (or a draw), then swap back. The camera follows player 1.
 
-## What the swap has to cover
+- Player 2 is made by the game's own respawn (USA `func_80088694`, Japan
+  `func_80088638`), run in its place with player 1's model slots cleared
+  from its copy: it gets its own model and animation slots and heap
+  allocations. Copying player 1's instead shares them, and the first
+  animation change frees the other player's.
+- The swap never touches the heap: swapping heap blocks (the model's pose,
+  `0x8038xxxx`) corrupted `malloc`.
+- Port 2 is always plugged in (the game looks for controllers only when it
+  starts), and the game reads it into its per-port arrays; player 2's input
+  comes from there, so netplay's exchanged controller reads carry it.
+- A stage's load clears every model slot (`func_80019C84`, Japan
+  `func_80019B2C`): player 2 joins again a second into the new stage.
+- Leaving frees player 2's model slots (`func_8001A928` in its place).
 
-`BMH_DEBUG_PLAYER_WRITES=1` (src/game/coop.cpp) records what the player
-update changes. In the first stage (USA), moving, jumping and throwing bombs:
+## What the swap covers
 
-| Where | What it seems to be |
-|-------|---------------------|
-| `0x80154150`... | the player's object slots (gObjects[0..13]) |
-| `0x8015FD00`... every `0x150` | bomb objects the player spawns (shared world objects: not swapped) |
-| `0x801651A7`, `0x801652A4` | player stats (lives, health, bombs, fire, gems...) |
-| `0x8016C298` (2 KB) | to identify |
-| `0x8016E087`, `0x8016E0AD` | controller and player flags |
-| `0x80177xxx` (~26 KB) | to identify (score, timers, player work areas) |
-| `0x8038xxxx` | the loaded form overlay's data |
-| `0x801D0000`-`0x80240000` | graphics buffers rebuilt each frame (probably not swapped) |
+`BMH_DEBUG_PLAYER_WRITES=1` records what the player update changes. In the
+first stage (USA), moving, jumping and throwing bombs:
 
-Each needs sorting into "player 2 gets its own copy", "shared world" or
-"player 1 only" (camera, HUD, stage clear, game over).
+| Where | What it is | Swapped |
+|-------|------------|---------|
+| `0x80154150`, 2 x `0x150` | the player and its arm/wind object | yes |
+| `0x8016523F`, `0x80165244` (Japan `0x80165239`, `0x8016523E`) | bomb and fire power, health | yes |
+| `0x801651A0`, `0x40` | the player's ground and physics (`func_80087E14`) | yes |
+| `0x80177550` (Japan `0x80177540`) | the player's matrix | yes |
+| `0x8015FD00`... every `0x150` | bombs the player throws: world objects | no |
+| `0x80165290`... | model and animation slots: each player has its own | no |
+| `0x8017F540`, `0x8038xxxx` | heap blocks (each player's own) | no |
+| `0x80176600`... | the stage's flags | no |
+| `0x801D0000`-`0x80240000` | graphics buffers rebuilt each frame | no |
+
+Still to sort: lives, gems and score (shared or per player), the HUD.
 
 ## Steps
 
-1. Prototype: player 2 on controller 2 runs around a stage (no bombs, no
-   damage), drawn as a second Bomberman. This is the risky part.
+1. Done: player 2 on controller 2 runs, jumps and throws bombs in a stage,
+   drawn as a second Bomberman (Second Player, General tab), in both
+   versions.
 2. Bombs, damage, items and deaths for player 2; what happens on stage clear
    and game over (player 1's rules).
 3. Colors: a color picker per player, the Bomberman model tinted when drawn.
-4. Local co-op menu: turn on player 2, controller assignment.
+4. Local co-op menu: a Co-op tab with each player's name and color.
 5. Netplay from the other ports (lockstep, deterministic mode, sessions, join
    codes, chat, names). Players in a game share a ROM version, as in PaxDino:
    the USA and Japanese versions' code differs, so they can't play each other

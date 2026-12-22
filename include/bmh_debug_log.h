@@ -16,6 +16,7 @@ namespace bmh {
     // A step written "rom@ms:..." counts its time from when the game last
     // loaded the ROM segment at rom (hex; BMH_DEBUG_LOG lists them), so it
     // waits for a screen however long getting there takes.
-    uint16_t debug_input(float* x, float* y);
+    // BMH_DEBUG_INPUT2 is the same for the second player (co-op).
+    uint16_t debug_input(int port, float* x, float* y);
     void debug_input_segment_loaded(uint32_t rom);
 }

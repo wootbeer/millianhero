@@ -89,4 +89,23 @@ text = "bmh_coop_before_player(rdram, ctx); // bmh: co-op"
 [[patches.hook]]
 func = "jp_func_80024544"
 before_vram = 0x800247A8
-text = "bmh_coop_after_player(rdram, ctx); // bmh: co-op"
+text = "bmh_coop_after_player(rdram, ctx); bmh_coop_player2_update(rdram, ctx); // bmh: co-op"
+
+# Player 2's draw, after the player's two draws in the scene draw
+# (jp_func_80087CE8, jp_func_80087E00).
+[[patches.hook]]
+func = "jp_func_800822C0"
+before_vram = 0x800824A8
+text = "bmh_coop_player2_draw(rdram, ctx, 0); // bmh: co-op"
+
+[[patches.hook]]
+func = "jp_func_800822C0"
+before_vram = 0x800824D8
+text = "bmh_coop_player2_draw(rdram, ctx, 1); // bmh: co-op"
+
+# The game clears every model slot (func_80019C84) when a stage loads: player
+# 2's model goes with them.
+[[patches.hook]]
+func = "jp_func_80019B2C"
+before_vram = 0x80019B30
+text = "bmh_coop_slots_cleared(rdram, ctx); // bmh: co-op"
