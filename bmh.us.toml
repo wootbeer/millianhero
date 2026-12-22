@@ -83,3 +83,16 @@ text = "ctx->r2 = bmh_cheat_gossick_map((uint32_t)ctx->r2); // bmh: cheats"
 func = "us_ovl_15C0D0_80331350"
 before_vram = 0x8033147C
 text = "bmh_cheat_extra_modes(rdram, 0x80334498); // bmh: cheats"
+
+# --- Co-op ----------------------------------------------------------------------
+# Around the player's update in a stage (us_func_80087994), for the second
+# Bomberman (src/game/coop.cpp).
+[[patches.hook]]
+func = "us_func_80024744"
+before_vram = 0x800249A0
+text = "bmh_coop_before_player(rdram, ctx); // bmh: co-op"
+
+[[patches.hook]]
+func = "us_func_80024744"
+before_vram = 0x800249A8
+text = "bmh_coop_after_player(rdram, ctx); // bmh: co-op"
