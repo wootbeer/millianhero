@@ -51,15 +51,29 @@ first stage (USA), moving, jumping and throwing bombs:
 | `0x80176600`... | the stage's flags | no |
 | `0x801D0000`-`0x80240000` | graphics buffers rebuilt each frame | no |
 
-Still to sort: lives, gems and score (shared or per player), the HUD.
+Bombs are world objects (`gObjects[2..5]`) and their blasts too
+(`gObjects[6..13]`), but the bombs' update (`func_8007E454`) moves a carried or
+thrown bomb by the player's place, and the collision pass (`func_80021BCC`)
+checks every blast against the player. So a bomb taken during player 2's
+update is player 2's, and is updated with player 2 swapped in (player 1's set
+aside for that); a blast taken while player 2's code runs is player 2's, and
+without friendly fire a player touched by the other's blast is untouched again
+right after the collision pass. Player 2's collisions and damage are the
+game's own, run again with player 2 swapped in.
+
+Lives, gems and score are the game's own, so shared. Health is per player
+(Separate) or player 1's copied to player 2 and back around each of player 2's
+runs (Shared).
 
 ## Steps
 
 1. Done: player 2 on controller 2 runs, jumps and throws bombs in a stage,
    drawn as a second Bomberman (Second Player, General tab), in both
    versions.
-2. Bombs, damage, items and deaths for player 2; what happens on stage clear
-   and game over (player 1's rules).
+2. Done: player 2's own bombs, damage and deaths, Co-op Health (Shared or
+   Separate) and Co-op Friendly Fire, and player 2's HUD rows, with the HUD
+   at the window's edges in widescreen. Still to check: items player 2
+   picks up, stage clear and game over.
 3. Colors: a color picker per player, the Bomberman model tinted when drawn.
 4. Local co-op menu: a Co-op tab with each player's name and color.
 5. Netplay from the other ports (lockstep, deterministic mode, sessions, join

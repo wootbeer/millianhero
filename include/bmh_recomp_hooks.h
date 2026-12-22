@@ -41,6 +41,15 @@ void bmh_coop_after_player(uint8_t* rdram, void* ctx);
 // Player 2's update and draw, after player 1's.
 void bmh_coop_player2_update(uint8_t* rdram, void* ctx);
 void bmh_coop_player2_draw(uint8_t* rdram, void* ctx, int pass);
+// Player 2's collisions and damage, after the stage's.
+void bmh_coop_bombs_begin(uint8_t* rdram, void* ctx);
+void bmh_coop_bombs_end(uint8_t* rdram, void* ctx);
+void bmh_coop_player1_collided(uint8_t* rdram, void* ctx);
+void bmh_coop_player2_damage(uint8_t* rdram, void* ctx);
+// The HUD (src/game/hud.cpp): around its draw, and each element by its x.
+void bmh_hud_begin(uint8_t* rdram, void* ctx);
+void bmh_hud_end(uint8_t* rdram, void* ctx);
+void bmh_hud_element(uint8_t* rdram, void* ctx, int x);
 // The game cleared every model slot (a stage loads).
 void bmh_coop_slots_cleared(uint8_t* rdram, void* ctx);
 

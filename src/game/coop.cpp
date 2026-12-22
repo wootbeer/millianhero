@@ -31,7 +31,10 @@
 #include "recomp.h"
 
 #include "bmh_recomp_hooks.h"
+#include "bmh_config.h"
+#include "bmh_coop.h"
 #include "bmh_debug_log.h"
+#include "bmh_hud.h"
 #include "bmh_second_player.h"
 #include "bmh_versions.h"
 
@@ -40,11 +43,17 @@ extern "C" void us_func_80087C58(uint8_t* rdram, recomp_context* ctx); // the pl
 extern "C" void us_func_80087D70(uint8_t* rdram, recomp_context* ctx); // its second draw pass
 extern "C" void us_func_80088694(uint8_t* rdram, recomp_context* ctx); // the player's respawn
 extern "C" void us_func_8001A928(uint8_t* rdram, recomp_context* ctx); // frees an object's model slots
+extern "C" void us_func_80021BCC(uint8_t* rdram, recomp_context* ctx); // the stage's collisions
+extern "C" void us_func_800239E4(uint8_t* rdram, recomp_context* ctx); // the player's damage and pickups
 extern "C" void jp_func_80087A24(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_80087CE8(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_80087E00(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_80088638(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_8001A728(uint8_t* rdram, recomp_context* ctx);
+extern "C" void jp_func_800219CC(uint8_t* rdram, recomp_context* ctx);
+extern "C" void jp_func_800237E4(uint8_t* rdram, recomp_context* ctx);
+extern "C" void us_func_8007E454(uint8_t* rdram, recomp_context* ctx); // the bombs' update (objects 2 to 5)
+extern "C" void jp_func_8007E534(uint8_t* rdram, recomp_context* ctx);
 
 namespace {
     constexpr size_t kRdram = 0x400000;
@@ -94,37 +103,62 @@ namespace {
     // One version's places (USA from the decomp's names; Japanese by the code
     // that uses them).
     struct Places {
-        GameFunc update, draw, draw2, respawn, free_object;
+        GameFunc update, draw, draw2, respawn, free_object, collide, damage, bombs;
         // The player's own state. Not the heap: each player's model and
         // animation instances are its own allocations.
-        Range state[5];
+        Range state[13];
+        uint32_t bomb_power, health, max_health, lives;
         uint32_t active_button, active_pressed, active_stick_x, active_stick_y, active_dir, active_dir_pressed;
         uint32_t camera_type, view_rot_y, game_paused;
+        uint32_t exit_reason; // s8, then a second s8: why the stage ends (1: the player died)
+        uint32_t hud_shown;   // s8
     };
 
     const Places us_places = {
         us_func_80087994, us_func_80087C58, us_func_80087D70, us_func_80088694, us_func_8001A928,
+        us_func_80021BCC, us_func_800239E4, us_func_8007E454,
         {
             { 0x80154150, 2 * 0x150 }, // gObjects[0..1]
             { 0x8016523F, 2 },         // bomb and fire power
             { 0x80165244, 1 },         // health
             { 0x801651A0, 0x40 },      // ground and physics (func_80087E14)
             { 0x80177550, 0x40 },      // the player's matrix
+            { 0x8016E080, 1 },         // what the player stands in (damage, func_800239E4)
+            { 0x8016E088, 1 },         // the damage taken this frame (func_800239E4)
+            { 0x80177648, 4 },         // the same, as the player update reads it
+            { 0x8016E0D0, 1 },         // hurt while busy (blinks)
+            { 0x8016E110, 1 },         // hot-floor state and timer (func_800841E8)
+            { 0x8016E112, 2 },
+            { 0x8016E115, 1 },         // health blink counter (HUD)
+            { 0x8016E250, 1 },         // hurt blink counter (func_80087C58)
         },
+        0x8016523F, 0x80165244, 0x80165245, 0x80165243,
         0x8016E37E, 0x8016E384, 0x8016E38C, 0x8016E394, 0x8016E39C, 0x8016E3A0,
         0x801765EC, 0x8016E15C, 0x801765F4,
+        0x8016E3CC, 0x801779F8,
     };
     const Places jp_places = {
         jp_func_80087A24, jp_func_80087CE8, jp_func_80087E00, jp_func_80088638, jp_func_8001A728,
+        jp_func_800219CC, jp_func_800237E4, jp_func_8007E534,
         {
             { 0x80154150, 2 * 0x150 },
             { 0x80165239, 2 },
             { 0x8016523E, 1 },
             { 0x801651A0, 0x40 },
             { 0x80177540, 0x40 },
+            { 0x80165270, 1 },
+            { 0x80165278, 1 },
+            { 0x80177634, 4 },
+            { 0x8016E090, 1 },
+            { 0x8016E0AC, 1 },
+            { 0x8016E0B4, 2 },
+            { 0x8016E0D0, 1 },
+            { 0x8016E1B4, 1 },
         },
+        0x80165239, 0x8016523E, 0x8016523F, 0x8016523D,
         0x8016E37E, 0x8016E382, 0x8016E388, 0x8016E390, 0x8016E398, 0x8016E3A0,
         0x801765E4, 0x8016E15C, 0x801765EC,
+        0x8016E3D0, 0x801779F0,
     };
 
     // The game's per-port controller arrays (UpdateControllers), the same in both.
@@ -135,6 +169,11 @@ namespace {
     constexpr uint32_t cont_curr_dir = 0x8016E2D0;      // u16[4]
     constexpr uint32_t cont_dir_pressed = 0x8016E2F0;
     constexpr uint32_t player_object = 0x80154150;     // gObjects[0]; Pos first
+    constexpr uint32_t object_size = 0x150;
+    constexpr uint32_t object_interacting = 0x104;     // s16: the object touching it this frame, or -1
+    constexpr uint32_t object_action = 0xA4;           // s16: 0 for a free object
+    constexpr uint32_t first_bomb = 2, bomb_count = 4; // gObjects[2..5] (Get_InactiveObject)
+    constexpr uint32_t first_blast = 6, blast_count = 8; // gObjects[6..13]: what hurts the player (func_80021BCC)
 
     const Places* places() {
         switch (bmh::running_version()) {
@@ -190,6 +229,17 @@ namespace {
                 }
             }
         }
+        // A byte of the state, by its address in RDRAM.
+        uint8_t* at_addr(const Places& at, uint32_t addr) {
+            size_t n = 0;
+            for (const Range& r : at.state) {
+                if (addr >= r.addr && addr < r.addr + r.size) {
+                    return n + (addr - r.addr) < bytes.size() ? &bytes[n + (addr - r.addr)] : nullptr;
+                }
+                n += r.size;
+            }
+            return nullptr;
+        }
     };
 
     // The active controller (UpdateActiveController's globals).
@@ -230,61 +280,201 @@ namespace {
         return a;
     }
 
-    // Swaps player 2 in for a call and back out.
+    bool shared_health() {
+        return bmh::config::get_coop_shared_health();
+    }
+
+    // Swaps player 2 in for a call and back out. With Shared health both
+    // players' health is one value: player 2 gets player 1's, and player 1
+    // gets back whatever it became.
     template <typename F>
     void as_player2(uint8_t* rdram, const Places& at, Snapshot& p2, F&& run) {
         Snapshot p1;
         p1.save(rdram, at);
+        const bool shared = shared_health();
+        if (shared) {
+            if (uint8_t* h = p2.at_addr(at, at.health)) {
+                *h = byte_at(rdram, at.health);
+            }
+        }
         p2.load(rdram, at);
         run();
         p2.save(rdram, at);
+        if (shared) {
+            uint8_t* h1 = p1.at_addr(at, at.health);
+            uint8_t* h2 = p2.at_addr(at, at.health);
+            if (h1 != nullptr && h2 != nullptr) {
+                *h1 = *h2;
+            }
+        }
         p1.load(rdram, at);
     }
 
     // Player 2 joins once the stage has run this many updates.
     constexpr int kJoinDelay = 30;
+    // After player 2 dies (Separate health), how long until it comes back.
+    constexpr int kBackDelay = 60;
+
+    enum class Status {
+        Out,     // not in this stage (yet)
+        Live,
+        Down,    // died; back beside player 1 after kBackDelay, for a life
+        NoLives, // died with no lives left: back in the next stage
+    };
 
     struct Player2 {
-        bool live = false;
+        Status status = Status::Out;
         int updates = 0; // in this stage
+        int down_updates = 0;
         Snapshot state;
+        bool bombs[bomb_count] = {}; // the bombs player 2 made
+        bool blasts[blast_count] = {}; // and their blasts
     } p2;
 
-    // Player 2 joins: the game's respawn, run in its place, places it at the
-    // stage's start (a little to the side) with its own model slots.
-    void join(uint8_t* rdram, recomp_context* ctx, const Places& at) {
+    uint32_t object_action_at(uint32_t obj) {
+        return player_object + obj * object_size + object_action;
+    }
+
+    // The blasts free now, and those taken while player 2's code ran.
+    struct BlastsBefore {
+        bool free[blast_count];
+        explicit BlastsBefore(uint8_t* rdram) {
+            for (uint32_t i = 0; i < blast_count; i++) {
+                if (read16(rdram, object_action_at(first_blast + i)) == 0) {
+                    p2.blasts[i] = false;
+                }
+                free[i] = read16(rdram, object_action_at(first_blast + i)) == 0;
+            }
+        }
+        void mark_player2s(uint8_t* rdram) const {
+            for (uint32_t i = 0; i < blast_count; i++) {
+                if (free[i] && read16(rdram, object_action_at(first_blast + i)) != 0) {
+                    p2.blasts[i] = true;
+                }
+            }
+        }
+    };
+
+    // Without friendly fire: a player touched by the other's blast this
+    // update is not (the collision pass, func_80021BCC, has just run).
+    void undo_other_blasts(uint8_t* rdram, bool player2) {
+        if (bmh::config::get_coop_friendly_fire()) {
+            return;
+        }
+        for (uint32_t obj = 0; obj < 2; obj++) {
+            const uint32_t touching = player_object + obj * object_size + object_interacting;
+            const int16_t other = (int16_t)read16(rdram, touching);
+            if (other < (int)first_blast || other >= (int)(first_blast + blast_count)) {
+                continue;
+            }
+            if (p2.blasts[other - first_blast] != player2) {
+                write16(rdram, touching, 0xFFFF);
+                const uint32_t blast_touching = player_object + other * object_size + object_interacting;
+                if ((int16_t)read16(rdram, blast_touching) == (int16_t)obj) {
+                    write16(rdram, blast_touching, 0xFFFF);
+                }
+            }
+        }
+    }
+
+    // A bomb object's action, 0 when the object is free.
+    uint32_t bomb_action(uint32_t i) {
+        return player_object + (first_bomb + i) * object_size + object_action;
+    }
+
+    // Bombs that went off are nobody's.
+    void forget_free_bombs(uint8_t* rdram) {
+        for (uint32_t i = 0; i < bomb_count; i++) {
+            if (read16(rdram, bomb_action(i)) == 0) {
+                p2.bombs[i] = false;
+            }
+        }
+    }
+
+    bool live() {
+        return p2.status == Status::Live;
+    }
+
+    void log(const char* what) {
+        if (bmh::debug_log_enabled()) {
+            std::fprintf(stderr, "[BMH COOP] player 2 %s\n", what);
+        }
+    }
+
+    // Player 2 joins: the game's respawn, run in its place, gives it its own
+    // model slots at the stage's start; it goes a little to the side of that,
+    // or of player 1 when coming back after dying. Full health.
+    void join(uint8_t* rdram, recomp_context* ctx, const Places& at, bool beside_player1) {
         Snapshot p1;
         p1.save(rdram, at);
+        const float p1x = readf(rdram, player_object), p1y = readf(rdram, player_object + 4), p1z = readf(rdram, player_object + 8);
         // Player 2 starts from player 1's state, minus player 1's model and
         // animation slots, or the respawn would free them.
         for (uint32_t obj = 0; obj < 2; obj++) {
             for (uint32_t i = 0; i < 8; i++) {
-                write16(rdram, player_object + obj * 0x150 + 0x140 + i * 2, 0xFFFF);
+                write16(rdram, player_object + obj * object_size + 0x140 + i * 2, 0xFFFF);
             }
         }
         at.respawn(rdram, ctx);
-        writef(rdram, player_object, readf(rdram, player_object) + 100.0f);
+        if (beside_player1) {
+            writef(rdram, player_object, p1x + 60.0f);
+            writef(rdram, player_object + 4, p1y + 40.0f);
+            writef(rdram, player_object + 8, p1z);
+        } else {
+            writef(rdram, player_object, readf(rdram, player_object) + 100.0f);
+        }
+        byte_at(rdram, at.health) = byte_at(rdram, at.max_health);
         p2.state.save(rdram, at);
         p1.load(rdram, at);
-        p2.live = true;
-        if (bmh::debug_log_enabled()) {
-            std::fprintf(stderr, "[BMH COOP] player 2 joins\n");
-        }
+        p2.status = Status::Live;
+        log(beside_player1 ? "is back" : "joins");
     }
 
     // Player 2 leaves: its model slots go back to the game.
-    void leave(uint8_t* rdram, recomp_context* ctx, const Places& at) {
+    void leave(uint8_t* rdram, recomp_context* ctx, const Places& at, Status then) {
         as_player2(rdram, at, p2.state, [&] {
             for (uint32_t obj = 0; obj < 2; obj++) {
                 ctx->r4 = obj;
                 at.free_object(rdram, ctx);
             }
         });
-        p2.live = false;
-        if (bmh::debug_log_enabled()) {
-            std::fprintf(stderr, "[BMH COOP] player 2 leaves\n");
+        p2.status = then;
+        for (bool& b : p2.bombs) {
+            b = false;
         }
+        for (bool& b : p2.blasts) {
+            b = false;
+        }
+        log(then == Status::Out ? "leaves" : "is down");
     }
+}
+
+// After the stage's damage (func_800239E4): player 2's collisions and
+// damage. The game's collision pass runs again with player 2 in the player's
+// place; it only sets who touches whom, so the other objects get the same
+// again, and whatever touches player 2 now. Then the damage and pickups.
+// After the stage's collision pass, for player 1.
+extern "C" void bmh_coop_player1_collided(uint8_t* rdram, void* ctx) {
+    (void)ctx;
+    if (live()) {
+        undo_other_blasts(rdram, false);
+    }
+}
+
+extern "C" void bmh_coop_player2_damage(uint8_t* rdram, void* vctx) {
+    recomp_context* ctx = static_cast<recomp_context*>(vctx);
+    const Places* at = places();
+    if (at == nullptr || !live() || read32(rdram, at->game_paused) != 0) {
+        return;
+    }
+    as_player2(rdram, *at, p2.state, [&] {
+        for (uint32_t obj = 0; obj < 2; obj++) {
+            write16(rdram, player_object + obj * object_size + object_interacting, 0xFFFF);
+        }
+        at->collide(rdram, ctx);
+        undo_other_blasts(rdram, true);
+        at->damage(rdram, ctx);
+    });
 }
 
 extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
@@ -296,40 +486,198 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
     p2.updates++;
 
     if (!wanted(p2.updates)) {
-        if (p2.live) {
-            leave(rdram, ctx, *at);
+        if (live()) {
+            leave(rdram, ctx, *at, Status::Out);
         }
+        p2.status = Status::Out;
         return;
     }
     if (read32(rdram, at->game_paused) != 0) {
         return;
     }
-    if (!p2.live) {
-        if (p2.updates >= kJoinDelay) {
-            join(rdram, ctx, *at);
-        }
-        return;
+    switch (p2.status) {
+        case Status::Out:
+            if (p2.updates >= kJoinDelay) {
+                join(rdram, ctx, *at, false);
+            }
+            return;
+        case Status::Down:
+            if (++p2.down_updates >= kBackDelay) {
+                const uint8_t lives = byte_at(rdram, at->lives);
+                if (lives > 0) {
+                    byte_at(rdram, at->lives) = lives - 1;
+                    join(rdram, ctx, *at, true);
+                } else {
+                    p2.status = Status::NoLives;
+                    log("has no lives left");
+                }
+            }
+            return;
+        case Status::NoLives:
+            return;
+        case Status::Live:
+            break;
     }
+
+    // The player's death ends the stage (func_80069A54(1, 0) at the end of
+    // the dying animation) unless something already did.
+    const uint8_t exit_before = byte_at(rdram, at->exit_reason);
     const ActiveController p1_input = save_active(rdram, *at);
+    forget_free_bombs(rdram);
+    bool was_free[bomb_count];
+    for (uint32_t i = 0; i < bomb_count; i++) {
+        was_free[i] = read16(rdram, bomb_action(i)) == 0;
+    }
+    const BlastsBefore blasts(rdram);
     as_player2(rdram, *at, p2.state, [&] {
         load_active(rdram, *at, port2(rdram, *at));
         at->update(rdram, ctx);
     });
+    blasts.mark_player2s(rdram);
     load_active(rdram, *at, p1_input);
+    // A bomb object taken in player 2's update is player 2's.
+    for (uint32_t i = 0; i < bomb_count; i++) {
+        if (was_free[i] && read16(rdram, bomb_action(i)) != 0) {
+            p2.bombs[i] = true;
+        }
+    }
+    if (bmh::debug_log_enabled()) {
+        static int last_health = -1;
+        const uint8_t* h = p2.state.at_addr(*at, at->health);
+        if (h != nullptr && *h != last_health) {
+            last_health = *h;
+            std::fprintf(stderr, "[BMH COOP] player 2 health %d, player 1 %d\n", *h, byte_at(rdram, at->health));
+        }
+    }
+
+    if (exit_before == 0 && byte_at(rdram, at->exit_reason) == 1) {
+        // Shared health: both are out of it, and the stage starts again for
+        // a life, as when player 1 dies. Separate: only player 2 is down.
+        if (!shared_health()) {
+            byte_at(rdram, at->exit_reason) = 0;
+            byte_at(rdram, at->exit_reason + 1) = 0;
+            p2.down_updates = 0;
+            leave(rdram, ctx, *at, Status::Down);
+        }
+    }
+}
+
+// The bombs' update (func_8007E454) moves a bomb being carried, thrown or
+// kicked by the player's place and actions, so player 2's bombs are updated
+// with player 2 in the player's place. At its start: player 1's bombs are
+// set aside (their action 0, which the loop skips), the update runs for
+// player 2's, then player 2's are set aside for the update the game is
+// starting, for player 1's. At its end they are back.
+namespace {
+    bool in_bombs = false;
+    uint16_t set_aside[bomb_count];
+    bool p2_set_aside = false;
+
+    // Sets aside the bombs that are (or aren't) player 2's; set_aside holds their actions.
+    void set_bombs_aside(uint8_t* rdram, bool player2s) {
+        for (uint32_t i = 0; i < bomb_count; i++) {
+            set_aside[i] = 0;
+            if (p2.bombs[i] == player2s) {
+                set_aside[i] = read16(rdram, bomb_action(i));
+                write16(rdram, bomb_action(i), 0);
+            }
+        }
+    }
+    void bring_bombs_back(uint8_t* rdram) {
+        for (uint32_t i = 0; i < bomb_count; i++) {
+            if (set_aside[i] != 0) {
+                write16(rdram, bomb_action(i), set_aside[i]);
+                set_aside[i] = 0;
+            }
+        }
+    }
+}
+
+extern "C" void bmh_coop_bombs_begin(uint8_t* rdram, void* vctx) {
+    recomp_context* ctx = static_cast<recomp_context*>(vctx);
+    const Places* at = places();
+    if (at == nullptr || in_bombs || !live()) {
+        return;
+    }
+    forget_free_bombs(rdram);
+    bool any = false;
+    for (bool b : p2.bombs) {
+        any = any || b;
+    }
+    if (!any) {
+        return;
+    }
+    in_bombs = true;
+    set_bombs_aside(rdram, false);
+    const BlastsBefore blasts(rdram);
+    as_player2(rdram, *at, p2.state, [&] {
+        at->bombs(rdram, ctx);
+    });
+    blasts.mark_player2s(rdram);
+    bring_bombs_back(rdram);
+    forget_free_bombs(rdram);
+    set_bombs_aside(rdram, true);
+    p2_set_aside = true;
+    in_bombs = false;
+}
+
+extern "C" void bmh_coop_bombs_end(uint8_t* rdram, void* ctx) {
+    (void)ctx;
+    if (!in_bombs && p2_set_aside) {
+        p2_set_aside = false;
+        bring_bombs_back(rdram);
+    }
+}
+
+void bmh::coop::draw_hud(uint8_t* rdram, recomp_context* ctx) {
+    const Places* at = places();
+    if (at == nullptr || p2.status == Status::Out || p2.state.bytes.empty() || byte_at(rdram, at->hud_shown) == 0) {
+        return;
+    }
+    const int slide = bmh::hud::slide(rdram);
+    // The HUD's sprites: health full and empty, bomb and fire.
+    constexpr int kHealthFull = 0x15, kHealthEmpty = 0x16, kBomb = 0x17, kFire = 0x18;
+    const uint8_t* p2_bombs = p2.state.at_addr(*at, at->bomb_power);
+    const uint8_t* p2_health = p2.state.at_addr(*at, at->health);
+    if (p2_bombs == nullptr || p2_health == nullptr) {
+        return;
+    }
+
+    // Separate health: player 2's row under player 1's (x 30 on, every 12),
+    // each numbered.
+    if (!shared_health()) {
+        const int max_health = (int8_t)byte_at(rdram, at->max_health);
+        const int health = p2.status == Status::Live ? (int8_t)*p2_health : 0;
+        const int y = 0x18 + 14 - slide;
+        bmh::hud::draw_number(rdram, ctx, 1, 0x12, 0x18 + 4 - slide, 1);
+        bmh::hud::draw_number(rdram, ctx, 2, 0x12, y + 4, 1);
+        for (int i = 0; i < max_health; i++) {
+            bmh::hud::draw_sprite(rdram, ctx, i < health ? kHealthFull : kHealthEmpty, 0x1E + i * 12, y);
+        }
+    }
+
+    // Bomb and fire power: player 2's above player 1's, each numbered.
+    const int y = 0xC0 - 20 + slide;
+    bmh::hud::draw_number(rdram, ctx, 1, 0xE2, 0xC4 + slide, 1);
+    bmh::hud::draw_number(rdram, ctx, 2, 0xE2, y + 4, 1);
+    bmh::hud::draw_sprite(rdram, ctx, kBomb, 0xF0, y);
+    bmh::hud::draw_number(rdram, ctx, p2_bombs[0] + 1, 0xF4, y + 4, 1);
+    bmh::hud::draw_sprite(rdram, ctx, kFire, 0x110, y);
+    bmh::hud::draw_number(rdram, ctx, p2_bombs[1] + 1, 0x114, y + 4, 1);
 }
 
 // A stage loads: the game let go of every model, player 2's too.
 extern "C" void bmh_coop_slots_cleared(uint8_t* rdram, void* ctx) {
     (void)rdram;
     (void)ctx;
-    p2.live = false;
+    p2.status = Status::Out;
     p2.updates = 0;
 }
 
 extern "C" void bmh_coop_player2_draw(uint8_t* rdram, void* vctx, int pass) {
     recomp_context* ctx = static_cast<recomp_context*>(vctx);
     const Places* at = places();
-    if (at == nullptr || !p2.live) {
+    if (at == nullptr || !live()) {
         return;
     }
     as_player2(rdram, *at, p2.state, [&] {

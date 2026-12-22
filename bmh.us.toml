@@ -115,3 +115,50 @@ text = "bmh_coop_player2_draw(rdram, ctx, 1); // bmh: co-op"
 func = "us_func_80019C84"
 before_vram = 0x80019C88
 text = "bmh_coop_slots_cleared(rdram, ctx); // bmh: co-op"
+
+# After the stage's collision pass (func_80021BCC): player 1 is not hurt by
+# player 2's blasts without friendly fire.
+[[patches.hook]]
+func = "us_func_80024744"
+before_vram = 0x80024914
+text = "bmh_coop_player1_collided(rdram, ctx); // bmh: co-op"
+
+# Player 2's collisions and damage, after the stage's damage (func_800239E4).
+[[patches.hook]]
+func = "us_func_80024744"
+before_vram = 0x8002492C
+text = "bmh_coop_player2_damage(rdram, ctx); // bmh: co-op"
+
+# The HUD (src/game/hud.cpp): around the scene draw's HUD call, and at the
+# start of the HUD's sprite and number helpers (x in a1 and a2).
+[[patches.hook]]
+func = "us_func_800821E0"
+before_vram = 0x80082440
+text = "bmh_hud_begin(rdram, ctx); // bmh: HUD"
+
+[[patches.hook]]
+func = "us_func_800821E0"
+before_vram = 0x80082448
+text = "bmh_hud_end(rdram, ctx); // bmh: HUD"
+
+[[patches.hook]]
+func = "us_func_8006F570"
+before_vram = 0x8006F574
+text = "bmh_hud_element(rdram, ctx, (int)ctx->r5); // bmh: HUD"
+
+[[patches.hook]]
+func = "us_func_8006F664"
+before_vram = 0x8006F668
+text = "bmh_hud_element(rdram, ctx, (int)ctx->r6); // bmh: HUD"
+
+# Co-op: player 2's bombs are updated with player 2 in the player's place
+# (src/game/coop.cpp).
+[[patches.hook]]
+func = "us_func_8007E454"
+before_vram = 0x8007E45C
+text = "    bmh_coop_bombs_begin(rdram, ctx); // bmh: co-op"
+
+[[patches.hook]]
+func = "us_func_8007E454"
+before_vram = 0x8007E668
+text = "    bmh_coop_bombs_end(rdram, ctx); // bmh: co-op"

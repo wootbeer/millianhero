@@ -8,6 +8,8 @@
 namespace {
     const std::string rumble_pak_id = "rumble_pak";
     const std::string second_player_id = "second_player";
+    const std::string coop_health_id = "coop_health";
+    const std::string coop_friendly_fire_id = "coop_friendly_fire";
 
     // Looked up by id on each read: the Config& create_general_tab() returns
     // lives in a container that moves when later tabs are created, so a
@@ -38,6 +40,30 @@ void bmh::config::add_general_options(recomp::config::Config& general) {
         "Player 2 leaves when this is turned off or their controller is disconnected.",
         false
     );
+    general.add_enum_option(
+        coop_health_id,
+        "Co-op Health",
+        "How the two Bombermen's health works with a second player."
+        "<br/><br/>"
+        "<b>Shared</b>: one health bar for both. Either player getting hit takes from it, and when "
+        "it runs out the stage starts again and a life is lost, as with one player."
+        "<br/>"
+        "<b>Separate</b>: each player has their own, shown in two rows. When player 2's runs "
+        "out, they come back beside player 1 a moment later for a life; with no lives left they "
+        "wait for the next stage. Player 1 running out starts the stage again as usual.",
+        std::vector<recomp::config::ConfigOptionEnumOption>{
+            {0, "Shared", "Shared"},
+            {1, "Separate", "Separate"},
+        },
+        1
+    );
+    general.add_bool_option(
+        coop_friendly_fire_id,
+        "Co-op Friendly Fire",
+        "With a second player: whether one player's bomb blasts hurt the other. A player's own "
+        "blasts hurt them either way, as with one player.",
+        false
+    );
 
     // Shown on the Controls tab, above the mappings, instead
     // (lib-patches/RecompFrontend/0002).
@@ -56,6 +82,20 @@ bool bmh::config::get_second_player() {
         return false;
     }
     return std::get<bool>(recompui::config::get_general_config().get_option_value(second_player_id));
+}
+
+bool bmh::config::get_coop_shared_health() {
+    if (!options_added) {
+        return false;
+    }
+    return std::get<uint32_t>(recompui::config::get_general_config().get_option_value(coop_health_id)) == 0;
+}
+
+bool bmh::config::get_coop_friendly_fire() {
+    if (!options_added) {
+        return false;
+    }
+    return std::get<bool>(recompui::config::get_general_config().get_option_value(coop_friendly_fire_id));
 }
 
 #if defined(__ANDROID__)

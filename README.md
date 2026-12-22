@@ -24,8 +24,9 @@ been played through on it yet. See [STATUS.md](STATUS.md).
 - CRT, Scanlines and LCD screen filters, and bloom.
 - Cheats and Hacks tabs: the game's unlocks, and GameShark codes for both
   versions.
-- Second Player: a second Bomberman on a second controller (co-op is in
-  progress: COOP_PLAN.md).
+- Second Player: a second Bomberman on a second controller, with shared or
+  separate health (co-op is in progress: COOP_PLAN.md).
+- The HUD at the screen's edges in widescreen.
 - Lossless Scaling frame generation (2x to 4x), with your own copy of
   Lossless Scaling's `Lossless.dll` (Graphics tab, Load Lossless.dll).
 - Add to Steam from the launcher.

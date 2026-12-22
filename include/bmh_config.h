@@ -13,6 +13,10 @@ namespace bmh::config {
     bool get_rumble_pak();
     // Second Player (src/main/second_player.cpp).
     bool get_second_player();
+    // Co-op Health (General tab): Shared (true) or Separate.
+    bool get_coop_shared_health();
+    // Co-op Friendly Fire (General tab): one player's blasts hurt the other.
+    bool get_coop_friendly_fire();
 
 #if defined(__ANDROID__)
     // Fills the Touch tab (Android): the on-screen buttons

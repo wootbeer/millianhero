@@ -18,6 +18,13 @@
 - Second Player (General tab, first step of co-op): a second controller joins
   as a second Bomberman, who runs, jumps and throws bombs beside player 1 in
   the stages. Player 1 keeps the camera. Both versions.
+- Co-op: player 2's bombs are their own, blasts hurt them, and Co-op Health
+  (General tab) chooses Shared or Separate health. Separate: player 2's own
+  health row on the HUD, and when it runs out they come back beside player 1
+  for a life. Co-op Friendly Fire (General tab, off by default): whether one
+  player's blasts hurt the other.
+- The HUD at the screen's edges in widescreen, as far as the Graphics tab's
+  HUD Ratio allows (Original keeps it in the 4:3 area).
 
 ### Fixed
 - Crackling audio: the game kept only a few milliseconds of sound queued,
