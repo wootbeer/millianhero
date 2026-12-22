@@ -150,4 +150,5 @@ what it touches); and the vehicle stages: player 2 joins in each form
 (18 levels checked online with BMH_DEBUG_LEVEL, all in sync), and when a
 Power Gear changes the form mid-stage player 2 comes back beside player 1
 in the new one, so it never runs on another form's code (BMH_DEBUG_FORM,
-a USA test hook). Still to check: the Co-op tab's look.
+a USA test hook). The Co-op tab was checked on screen: its options save,
+and both players' colors (a preset and a custom hue) show in play.

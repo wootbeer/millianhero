@@ -40,6 +40,8 @@
   HUD Ratio allows (Original keeps it in the 4:3 area).
 
 ### Fixed
+- Co-op tab: each Custom Hue slider shows only while that player's color is
+  Custom.
 - Co-op: when a Power Gear changes player 1's form mid-stage, player 2
   changes with them, coming back beside player 1.
 - Co-op: player 2 couldn't pick up items (or touch objects) that were

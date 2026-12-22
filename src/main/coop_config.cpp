@@ -4,6 +4,7 @@
 #include "bmh_config.h"
 
 #include <atomic>
+#include <vector>
 
 #include "bmh_cheats.h"
 #include "recompui/config.h"
@@ -95,6 +96,12 @@ void bmh::config::add_coop_tab() {
             "Player " + n + " Color's Custom.",
             0, 359, 1, 0, false, player == 0 ? 200 : 30
         );
+        // The hue only shows while the color is Custom (the last).
+        std::vector<recomp::config::ConfigValueVariant> presets;
+        for (uint32_t i = 0; i + 1 < names.size(); i++) {
+            presets.emplace_back(i);
+        }
+        coop.add_option_hidden_dependency(hue_id[player], color_id[player], presets);
     }
 }
 
