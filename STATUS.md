@@ -198,9 +198,11 @@ functions, 7 strings each) and the string the intro shows (USA 0x801347E8,
 Japan 0x801334B8). At the start of the Japanese text drawing
 (jp_func_8005C15C, twin of us_func_8005C2BC) the string about to be drawn,
 when it's one of the Japanese table's, becomes the USA one, copied from the
-USA ROM into the runtime's heap (past the game's 8 MB). It runs and the intro
-plays through with no crash; the strings on screen are still to be seen
-(not caught in a capture yet). Still to check: the area select, the
+USA ROM into the runtime's heap (past the game's 8 MB). It runs with no crash,
+but where these 7 strings show is still to find: the function runs on the
+way through the file select with no string to draw (the pointer stays 0),
+and the intro and the file select's message box use other text. The
+decomp's "Demo" names may not mean the intro. Still to check: the area select, the
 cutscenes' text, the file select's message box, then a real option on the
 launcher or the General tab, and netplay (both players need the same text,
 or the string pointer differs).

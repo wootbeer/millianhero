@@ -169,6 +169,11 @@ extern "C" void bmh_english_intro_text(uint8_t* rdram) {
     for (uint32_t i = 0; i < kIntroCount; i++) {
         if (shown == jp_intro[i]) {
             write32(rdram, kJpIntroShown, en_intro[i]);
+            static bool logged[kIntroCount] = {};
+            if (bmh::debug_log_enabled() && !logged[i]) {
+                logged[i] = true;
+                std::fprintf(stderr, "[BMH TEXT] the intro's string %u in English\n", i);
+            }
             return;
         }
     }
