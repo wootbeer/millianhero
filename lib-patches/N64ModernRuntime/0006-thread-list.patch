@@ -1,0 +1,48 @@
+diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
+--- a/ultramodern/include/ultramodern/ultramodern.hpp
++++ b/ultramodern/include/ultramodern/ultramodern.hpp
+@@ -47,6 +47,11 @@
+ // memory and the file isn't touched. Set before the game starts.
+ void set_session_save(const std::vector<char>& image, bool keep_on_disk);
+ 
++// Every OSThread the game has created (their RDRAM addresses): each holds a
++// host pointer (its context) that differs from run to run, which a hash of
++// RDRAM leaves out.
++std::vector<PTR(OSThread)> created_threads();
++
+ // Thread queues.
+ constexpr PTR(PTR(OSThread)) running_queue = (PTR(PTR(OSThread)))-1;
+ 
+diff --git a/ultramodern/src/threads.cpp b/ultramodern/src/threads.cpp
+--- a/ultramodern/src/threads.cpp
++++ b/ultramodern/src/threads.cpp
+@@ -1,3 +1,6 @@
++#include <algorithm>
++#include <mutex>
++#include <vector>
+ #include <cstdio>
+ #include <thread>
+ #include <cassert>
+@@ -248,8 +251,22 @@
+     }
+ }
+ 
++static std::mutex created_threads_mutex;
++static std::vector<PTR(OSThread)> created_threads_list;
++
++std::vector<PTR(OSThread)> ultramodern::created_threads() {
++    std::lock_guard lock{ created_threads_mutex };
++    return created_threads_list;
++}
++
+ extern "C" void osCreateThread(RDRAM_ARG PTR(OSThread) t_, OSId id, PTR(thread_func_t) entrypoint, PTR(void) arg, PTR(void) sp, OSPri pri) {
+     debug_printf("[os] Create Thread %d\n", id);
++    {
++        std::lock_guard lock{ created_threads_mutex };
++        if (std::find(created_threads_list.begin(), created_threads_list.end(), t_) == created_threads_list.end()) {
++            created_threads_list.push_back(t_);
++        }
++    }
+     OSThread *t = TO_PTR(OSThread, t_);
+     
+     t->next = NULLPTR;

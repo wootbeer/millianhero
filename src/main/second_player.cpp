@@ -15,6 +15,11 @@ namespace {
     // Player 1's controller: the first one to press a button (-1 until then).
     SDL_JoystickID player1 = -1;
     std::atomic<SDL_JoystickID> player2 = -1;
+    std::atomic<int> netplay_present = -1; // -1 not in netplay
+}
+
+void bmh::second_player::set_netplay_present(bool present) {
+    netplay_present.store(present ? 1 : 0);
 }
 
 void bmh::second_player::update() {
@@ -43,5 +48,8 @@ void bmh::second_player::update() {
 }
 
 bool bmh::second_player::joined() {
+    if (const int present = netplay_present.load(); present >= 0) {
+        return present == 1;
+    }
     return player2.load() >= 0 && bmh::config::get_second_player();
 }

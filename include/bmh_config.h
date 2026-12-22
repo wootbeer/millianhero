@@ -1,6 +1,9 @@
 #ifndef __BMH_CONFIG_H__
 #define __BMH_CONFIG_H__
 
+#include <string>
+#include <vector>
+
 #include "librecomp/config.hpp"
 
 // The game's own options: General tab (src/main/game_config.cpp) and the
@@ -25,6 +28,27 @@ namespace bmh::config {
     uint32_t get_player_color(int player);
     int get_player_hue(int player);
     const std::vector<std::string>& player_color_names();
+
+    // Netplay (src/main/netplay.cpp): the settings that change what the game
+    // does, which every PC in a session must have the same, the host's; and
+    // each port's player's color, their own.
+    constexpr int kSharedCheats = 48;
+    struct SharedSettings {
+        uint32_t coop_health = 1;   // Co-op Health: 0 Shared, 1 Separate
+        uint32_t friendly_fire = 0;
+        uint32_t cheats[kSharedCheats] = {}; // each Cheats and Hacks option's value (bmh::cheats::list())
+        uint32_t color[4] = {};     // each port's player's Color
+        uint32_t hue[4] = {};       // and Custom Hue
+    };
+    // This PC's (its Player 1 and 2 Colors in color[0] and [1]).
+    SharedSettings get_shared_settings();
+    // From now on the getters above (and the cheats) give these instead of
+    // this PC's own, which stay as they are.
+    void use_shared_settings(const SharedSettings& settings);
+    // The ones in use, or null if this PC's own are.
+    const SharedSettings* shared_settings_in_use();
+    // A line per setting, for the player joining.
+    std::string describe_shared_settings(const SharedSettings& settings);
 
 #if defined(__ANDROID__)
     // Fills the Touch tab (Android): the on-screen buttons

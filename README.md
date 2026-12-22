@@ -24,9 +24,12 @@ been played through on it yet. See [STATUS.md](STATUS.md).
 - CRT, Scanlines and LCD screen filters, and bloom.
 - Cheats and Hacks tabs: the game's unlocks, and GameShark codes for both
   versions.
-- Second Player: a second Bomberman on a second controller, with shared or
-  separate health, and a color for each player (Co-op tab; co-op is in
-  progress: COOP_PLAN.md).
+- Co-op: a second Bomberman on a second controller, with shared or separate
+  health, and a color for each player (Co-op tab).
+- Netplay: co-op online (Netplay in the launcher). Host or join by a join
+  code, the public games list (tagged USA or JP) or an address. The host is
+  player 1 and has the camera; if the host leaves, the other player takes it
+  over. The session plays with the host's settings and save. Chat with T.
 - The HUD at the screen's edges in widescreen.
 - Lossless Scaling frame generation (2x to 4x), with your own copy of
   Lossless Scaling's `Lossless.dll` (Graphics tab, Load Lossless.dll).
@@ -71,6 +74,9 @@ No release yet. Once there is one, it'll be on the
 | `--rom <file>` | Load that ROM, as **Load ROM** does, and start it. |
 | `--set <tab.setting=value>` | Change a setting and save it, as the menu does. Repeat for more. The tab can be left out when only one tab has the setting. |
 | `--fullscreen`, `--windowed` | The window mode. |
+| `--netplay` | Open the Netplay screen once the launcher is up. |
+| `--host` | Host a netplay game at once. |
+| `--join <code>` | Join a netplay game by its join code (or `address:port`). |
 | `--list-settings` | List every setting, its values and its current value. |
 | `--help` | List the options. |
 

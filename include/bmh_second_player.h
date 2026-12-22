@@ -7,8 +7,12 @@ namespace bmh::second_player {
     // Watches for player 2's controller joining or leaving. Called with the
     // game's controller reads.
     void update();
-    // Whether player 2 has a controller.
+    // Whether player 2 has a controller (in netplay: whether the joiner is
+    // still in, as the session's reads say).
     bool joined();
+    // Netplay, each sweep of reads (src/main/main.cpp): player 2 is the
+    // joiner, in the game while this is true.
+    void set_netplay_present(bool present);
 }
 
 #endif

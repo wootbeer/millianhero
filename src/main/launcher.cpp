@@ -15,6 +15,9 @@
 #include "elements/ui_label.h"
 #include "util/file.h"
 #include "bmh_about.h"
+#include "bmh_command_line.h"
+#include "bmh_netplay.h"
+#include "bmh_online_menu.h"
 #include "bmh_steam.h"
 
 #include "librecomp/game.hpp"
@@ -105,7 +108,33 @@ namespace {
         add_to_steam(*location, false);
     }
 
+    // The game the Netplay screen is for: the first loaded ROM's, or the one
+    // --game or --rom picked.
+    std::u8string netplay_game_id() {
+        for (const recomp::GameEntry& game : supported_games) {
+            if (recomp::is_rom_valid(game.game_id)) {
+                return game.game_id;
+            }
+        }
+        return supported_games[0].game_id;
+    }
+
     void update_menu(recompui::LauncherMenu*) {
+        bmh::online_menu::update();
+        // --netplay, --host, --join: the Netplay screen once the launcher is up.
+        static int frames_to_netplay = 30;
+        const bmh::command_line::NetplayStart& cli = bmh::command_line::netplay_start();
+        if (cli.open && frames_to_netplay > 0 && --frames_to_netplay == 0) {
+            if (!cli.join.empty()) {
+                bmh::online_menu::open_and_join(netplay_game_id(), cli.join);
+            }
+            else if (cli.host) {
+                bmh::online_menu::open_and_host(netplay_game_id());
+            }
+            else {
+                bmh::online_menu::open(netplay_game_id());
+            }
+        }
         if (steam_job == SteamJob::Done) {
             bmh::steam::Result result;
             {
@@ -195,6 +224,10 @@ namespace {
 
     void build_menu(recompui::LauncherMenu* menu) {
         place_title(menu);
+        // BMH_NETPLAY's session began before the UI was up.
+        if (bmh::netplay::active()) {
+            bmh::online_menu::use_session_menu();
+        }
         std::vector<const RomChoice*> loaded;
         for (const RomChoice& choice : rom_choices) {
             if (recomp::is_rom_valid(supported_games[choice.game_index].game_id)) {
@@ -225,6 +258,12 @@ namespace {
         else {
             options->add_option("Change ROM", load_rom);
         }
+        // Co-op online, on a loaded ROM (both players need the same one).
+        for (const RomChoice* choice : loaded) {
+            const recomp::GameEntry& game = supported_games[choice->game_index];
+            std::string title = loaded.size() == 1 ? "Netplay" : std::string("Netplay (") + choice->language + ")";
+            options->add_option(title, [&game]() { bmh::online_menu::open(game.game_id); });
+        }
 
         // Controls and Mods are tabs of Settings.
         options->add_settings_option();
@@ -239,9 +278,9 @@ namespace {
         // no wider than their longest name.
         constexpr float title_height = 7.5f, gap = 6.0f, row_height = 7.05f;
 #if defined(__ANDROID__)
-        size_t rows = loaded.size() + 4; // starts, Load/Change ROM, Settings, About, Exit
+        size_t rows = 2 * loaded.size() + 4; // starts, Load/Change ROM, Netplays, Settings, About, Exit
 #else
-        size_t rows = loaded.size() + 5; // starts, Load/Change ROM, Settings, Add to Steam, About, Exit
+        size_t rows = 2 * loaded.size() + 5; // starts, Load/Change ROM, Netplays, Settings, Add to Steam, About, Exit
 #endif
         float block = title_height + gap + row_height * rows;
         float top = 50.0f - block / 2.0f;

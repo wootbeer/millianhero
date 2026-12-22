@@ -57,8 +57,14 @@
 #include "librecomp/helpers.hpp"
 
 #include "bmh_android.h"
+#include "bmh_chat.h"
 #include "bmh_command_line.h"
 #include "bmh_config.h"
+#include "bmh_coop.h"
+#include "bmh_input_record.h"
+#include "bmh_netplay.h"
+#include "bmh_online_menu.h"
+#include "bmh_update.h"
 #include "bmh_mod_api.h"
 #include "bmh_restart.h"
 #include "bmh_versions.h"
@@ -283,6 +289,65 @@ extern "C" uint32_t bmh_ai_status() {
     return queued_chunks.size() >= 3 ? 0x80000000u : 0;
 }
 
+// Netplay: a stall (waiting for the other player's input) stops the game's
+// sound, and the speakers would cut off mid-sound and start again with a
+// click. The last few milliseconds of each chunk are held back; if the queue
+// is about to run dry while netplay waits (bmh_audio_waiting), they go out
+// fading to silence, and the sound after fades back in.
+static constexpr size_t kFadeMs = 8;
+static std::vector<float> held_tail;
+static bool faded_out = false;
+
+extern "C" void bmh_audio_waiting() {
+    if (audio_device == 0) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(audio_mutex);
+    const size_t bytes_per_ms = game_frequency * audio_channels * sizeof(float) / 1000;
+    if (held_tail.empty() || SDL_GetQueuedAudioSize(audio_device) > 3 * bytes_per_ms) {
+        return;
+    }
+    size_t frames = held_tail.size() / audio_channels;
+    for (size_t i = 0; i < frames; i++) {
+        float gain = 1.0f - (float)(i + 1) / (float)frames;
+        for (uint32_t c = 0; c < audio_channels; c++) {
+            held_tail[i * audio_channels + c] *= gain;
+        }
+    }
+    SDL_QueueAudio(audio_device, held_tail.data(), static_cast<Uint32>(held_tail.size() * sizeof(float)));
+    held_tail.clear();
+    faded_out = true;
+}
+
+// Queues a chunk; in netplay (the runtime's deterministic mode) through the
+// held tail above. audio_mutex must be held.
+static void queue_chunk(std::vector<float>& buffer, size_t sample_count) {
+    if (!ultramodern::is_deterministic()) {
+        SDL_QueueAudio(audio_device, buffer.data(), static_cast<Uint32>(sample_count * sizeof(float)));
+        return;
+    }
+    size_t fade_frames = game_frequency * kFadeMs / 1000;
+    if (faded_out) {
+        size_t frames = std::min(fade_frames, sample_count / audio_channels);
+        for (size_t i = 0; i < frames; i++) {
+            float gain = (float)(i + 1) / (float)(frames + 1);
+            for (uint32_t c = 0; c < audio_channels; c++) {
+                buffer[i * audio_channels + c] *= gain;
+            }
+        }
+        faded_out = false;
+    }
+    static std::vector<float> joined;
+    joined.assign(held_tail.begin(), held_tail.end());
+    joined.insert(joined.end(), buffer.begin(), buffer.begin() + sample_count);
+    size_t keep = std::min(joined.size(), fade_frames * audio_channels);
+    held_tail.assign(joined.end() - keep, joined.end());
+    size_t out = joined.size() - keep;
+    if (out > 0) {
+        SDL_QueueAudio(audio_device, joined.data(), static_cast<Uint32>(out * sizeof(float)));
+    }
+}
+
 static void queue_samples(int16_t* audio_data, size_t sample_count) {
     if (audio_device == 0) {
         return;
@@ -331,7 +396,7 @@ static void queue_samples(int16_t* audio_data, size_t sample_count) {
     else if (queued_bytes > audio_soft_cap_ms * bytes_per_ms) {
         return;
     }
-    SDL_QueueAudio(audio_device, buffer.data(), static_cast<Uint32>(sample_count * sizeof(float)));
+    queue_chunk(buffer, sample_count);
     queued_chunks.push_back(sample_count / audio_channels);
     queued_chunk_frames += sample_count / audio_channels;
 }
@@ -360,6 +425,14 @@ static void set_frequency(uint32_t frequency) {
 // Bomberman (src/game/coop.cpp); the game itself never looks at it. Saves are
 // on the cartridge's EEPROM, so the only pak is the Rumble Pak.
 static ultramodern::input::connected_device_info_t get_connected_device_info(int controller_num) {
+    // Netplay: ports 1 and 2 have controllers and no paks, the same on both
+    // PCs (a Rumble Pak's own answers would differ between them).
+    if (bmh::netplay::active()) {
+        return ultramodern::input::connected_device_info_t{
+            .connected_device = controller_num == 0 || controller_num == 1 ? ultramodern::input::Device::Controller : ultramodern::input::Device::None,
+            .connected_pak = ultramodern::input::Pak::None,
+        };
+    }
     if (controller_num == 1) {
         return ultramodern::input::connected_device_info_t{
             .connected_device = ultramodern::input::Device::Controller,
@@ -382,20 +455,80 @@ static ultramodern::input::connected_device_info_t get_connected_device_info(int
 // and every controller but player 2's); port 2, player 2's controller (empty
 // until one joins); the others don't answer. On Android player 1 also gets
 // the on-screen touch controls, unless one of the game's menus has the input.
+// This PC's own read for `port`, as the game gets it out of netplay.
+static bool read_local_input(int port, int profile, uint16_t* buttons_out, float* x_out, float* y_out);
+
+// Netplay: at the sweep's first port this PC's player's read (from player
+// 1's controls, whichever port this PC plays) goes to the other player, and
+// both ports' reads for this sweep come back (src/main/netplay.cpp).
+static bool get_netplay_input(int player_index, uint16_t* buttons_out, float* x_out, float* y_out) {
+    static bmh::inputrec::PortRead sweep_reads[4];
+    if (player_index == 0) {
+        const int local = bmh::netplay::local_port();
+        bmh::inputrec::PortRead read{};
+        uint16_t buttons = 0;
+        // Chat opens by its keys other than Enter, which is Start here.
+        bmh::chat::set_allowed(bmh::chat::Where::Menus);
+        read_local_input(local, 0, &buttons, &read.x, &read.y);
+        // Chat: nothing pressed while typing, nor what the Chat binding's key
+        // or button also presses.
+        if (bmh::chat::typing()) {
+            buttons = 0;
+            read.x = read.y = 0.0f;
+        }
+        else {
+            buttons &= (uint16_t)~bmh::chat::chat_held_buttons();
+        }
+        read.response = 1; // this player's controller is always there
+        read.buttons = buttons;
+        bmh::netplay::exchange(read, sweep_reads);
+        // The host gone, the joiner plays on alone as player 1: its Bomberman
+        // takes player 1's place (and the camera), and its reads port 1's.
+        static bool took_over = false;
+        if (local != 0 && bmh::netplay::host_gone()) {
+            if (!took_over) {
+                took_over = true;
+                bmh::coop::take_over_player1();
+            }
+            sweep_reads[0] = sweep_reads[local];
+            sweep_reads[local] = bmh::inputrec::PortRead{};
+        }
+        // Player 2's Bomberman plays while the joiner is in (both PCs see the
+        // same reads, so they agree on the sweep it leaves at).
+        bmh::second_player::set_netplay_present(!took_over && sweep_reads[1].response != 0);
+    }
+    if (player_index < 0 || player_index >= 4) {
+        return false;
+    }
+    const bmh::inputrec::PortRead& read = sweep_reads[player_index];
+    *buttons_out = (uint16_t)read.buttons;
+    *x_out = read.x;
+    *y_out = read.y;
+    return read.response != 0;
+}
+
 static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out, float* y_out) {
-    bool got = false;
+    if (bmh::netplay::active()) {
+        return get_netplay_input(player_index, buttons_out, x_out, y_out);
+    }
     if (player_index == 0) {
         bmh::second_player::update();
-        got = recompinput::profiles::get_n64_input(player_index, buttons_out, x_out, y_out);
     }
     else if (player_index == 1) {
-        if (bmh::second_player::joined()) {
-            got = recompinput::profiles::get_n64_input(player_index, buttons_out, x_out, y_out);
+        if (!bmh::second_player::joined()) {
+            return false;
         }
     }
     else {
         return false;
     }
+    return read_local_input(player_index, player_index, buttons_out, x_out, y_out);
+}
+
+static bool read_local_input(int port, int profile, uint16_t* buttons_out, float* x_out, float* y_out) {
+    const int player_index = port;
+    bool got = false;
+    got = recompinput::profiles::get_n64_input(profile, buttons_out, x_out, y_out);
     // BMH_DEBUG_INPUT, BMH_DEBUG_INPUT2 (include/bmh_debug_log.h).
     float x = *x_out, y = *y_out;
     const uint16_t scripted = bmh::debug_input(player_index, &x, &y);
@@ -406,12 +539,45 @@ static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out,
         got = true;
     }
 #if defined(__ANDROID__)
-    if ((player_index == 0) && !recompinput::game_input_disabled()) {
+    if ((profile == 0) && !recompinput::game_input_disabled()) {
         bmh::android::add_touch_input(buttons_out, x_out, y_out);
     }
 #endif
     return got;
 }
+
+// --- Renderer -----------------------------------------------------------
+
+// RT64's context, with netplay's waiting screen: while the game waits for the
+// other player's input, the last frame is shown again with the message over
+// it (the game sends none of its own meanwhile).
+class BmhRendererContext : public ultramodern::renderer::RendererContext {
+public:
+    explicit BmhRendererContext(std::unique_ptr<ultramodern::renderer::RendererContext> inner) : inner(std::move(inner)) {}
+    bool valid() override { return inner->valid(); }
+    ultramodern::renderer::SetupResult get_setup_result() const override { return inner->get_setup_result(); }
+    ultramodern::renderer::GraphicsApi get_chosen_api() const override { return inner->get_chosen_api(); }
+    bool update_config(const ultramodern::renderer::GraphicsConfig& old_config, const ultramodern::renderer::GraphicsConfig& new_config) override {
+        return inner->update_config(old_config, new_config);
+    }
+    void enable_instant_present() override { inner->enable_instant_present(); }
+    void send_dl(const OSTask* task) override { inner->send_dl(task); }
+    void send_dummy_workload(uint32_t fb_address) override { inner->send_dummy_workload(fb_address); }
+    void update_screen() override {
+        auto* rt64 = bmh::netplay::screen_held() ? dynamic_cast<recompui::renderer::RT64Context*>(inner.get()) : nullptr;
+        if (rt64 != nullptr) {
+            rt64->update_screen_held();
+        }
+        else {
+            inner->update_screen();
+        }
+    }
+    void shutdown() override { inner->shutdown(); }
+    uint32_t get_display_framerate() const override { return inner->get_display_framerate(); }
+    float get_resolution_scale() const override { return inner->get_resolution_scale(); }
+private:
+    std::unique_ptr<ultramodern::renderer::RendererContext> inner;
+};
 
 // --- Misc callbacks -----------------------------------------------------
 
@@ -580,7 +746,9 @@ int main(int argc, char** argv) {
     bmh::config::add_coop_tab();
     bmh::cheats::add_tabs();
     recompui::config::create_mods_tab();
+    bmh::online_menu::create_netplay_tab(); // shown in a session
     recompui::config::finalize();
+    bmh::chat::update_profiles(recomp::get_config_path());
     // Settings from the command line, --rom and --game's short names (src/main/command_line.cpp).
     std::vector<std::string> runtime_args = bmh::command_line::process(argc, argv);
     std::vector<char*> runtime_argv;
@@ -602,9 +770,9 @@ int main(int argc, char** argv) {
     };
 
     ultramodern::renderer::callbacks_t renderer_callbacks{
-        .create_render_context = [](uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode) {
+        .create_render_context = [](uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode) -> std::unique_ptr<ultramodern::renderer::RendererContext> {
             auto presentation_mode = ultramodern::renderer::PresentationMode::PresentEarly;
-            return recompui::renderer::create_render_context(rdram, window_handle, presentation_mode, developer_mode);
+            return std::make_unique<BmhRendererContext>(recompui::renderer::create_render_context(rdram, window_handle, presentation_mode, developer_mode));
         },
     };
 
@@ -645,6 +813,29 @@ int main(int argc, char** argv) {
 
     start_quit_watchdog();
 
+    // The sync test (src/game/sync_test.cpp) runs the game in the runtime's
+    // deterministic mode (lib-patches/N64ModernRuntime/0004); netplay too,
+    // once a session begins (src/main/netplay.cpp).
+    if (const char* sync = std::getenv("BMH_SYNCTEST"); sync != nullptr && sync[0] != '\0') {
+        ultramodern::set_deterministic(true);
+    }
+
+    // Netplay: the game's version for the session (the build, and the ROM:
+    // --game's, else the launcher's when the Netplay screen opens), and
+    // BMH_NETPLAY's (the joiner takes the host's settings before the game
+    // starts).
+#ifndef BMH_BUILD_ID
+#define BMH_BUILD_ID "unknown"
+#endif
+    bmh::update::set_current(version_string);
+    bmh::netplay::set_rom(""); // the USA ROM unless --game says otherwise
+    for (size_t i = 0; i + 1 < runtime_args.size(); i++) {
+        if (runtime_args[i] == "--game") {
+            bmh::netplay::set_rom(runtime_args[i + 1] == std::string(reinterpret_cast<const char*>(supported_games[1].game_id.c_str())) ? "JP" : "");
+        }
+    }
+    bmh::netplay::start((version_string + " " + BMH_BUILD_ID).c_str());
+
     recomp::start({
         .argc = (int)runtime_args.size(),
         .argv = runtime_argv.data(),
@@ -667,6 +858,10 @@ int main(int argc, char** argv) {
     // returns, so running static destructors/atexit handlers underneath
     // them can crash on quit -- exit directly instead (same approach as
     // other N64Recomp projects' main()).
+    bmh::netplay::shutdown();
+    if (bmh::online_menu::leaving_to_netplay_screen()) {
+        bmh::restart::start_again("--netplay"); // Leave Game: back on the Netplay screen
+    }
     bmh::restart::relaunch_if_requested();
     fflush(stdout);
     fflush(stderr);

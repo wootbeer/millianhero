@@ -3,6 +3,9 @@
 // src/game/player_colors.cpp.
 #include "bmh_config.h"
 
+#include <atomic>
+
+#include "bmh_cheats.h"
 #include "recompui/config.h"
 
 namespace {
@@ -16,6 +19,17 @@ namespace {
     // Looked up by id on each read: the Config& create_config_tab() returns
     // lives in a container that moves when later tabs are created.
     bool options_added = false;
+
+    // Netplay: the session's settings (the host's, with each player's
+    // color), in place of this PC's own from use_shared_settings() on.
+    // Set before the game starts and, once a session plays, only by the
+    // host for a player joining (BMH_NETPLAY), so read without a lock.
+    bmh::config::SharedSettings shared{};
+    std::atomic<bool> shared_set{ false };
+
+    const bmh::config::SharedSettings* in_use() {
+        return shared_set.load() ? &shared : nullptr;
+    }
 }
 
 void bmh::config::add_coop_tab() {
@@ -92,6 +106,9 @@ bool bmh::config::get_second_player() {
 }
 
 bool bmh::config::get_coop_shared_health() {
+    if (const SharedSettings* s = in_use()) {
+        return s->coop_health == 0;
+    }
     if (!options_added) {
         return false;
     }
@@ -99,6 +116,9 @@ bool bmh::config::get_coop_shared_health() {
 }
 
 bool bmh::config::get_coop_friendly_fire() {
+    if (const SharedSettings* s = in_use()) {
+        return s->friendly_fire != 0;
+    }
     if (!options_added) {
         return false;
     }
@@ -106,6 +126,9 @@ bool bmh::config::get_coop_friendly_fire() {
 }
 
 uint32_t bmh::config::get_player_color(int player) {
+    if (const SharedSettings* s = in_use()) {
+        return s->color[player & 3];
+    }
     if (!options_added) {
         return (uint32_t)player;
     }
@@ -113,8 +136,54 @@ uint32_t bmh::config::get_player_color(int player) {
 }
 
 int bmh::config::get_player_hue(int player) {
+    if (const SharedSettings* s = in_use()) {
+        return (int)(s->hue[player & 3] % 360);
+    }
     if (!options_added) {
         return 0;
     }
     return (int)std::get<double>(recompui::config::get_config(coop_tab_id).get_option_value(hue_id[player & 1]));
+}
+
+bmh::config::SharedSettings bmh::config::get_shared_settings() {
+    SharedSettings settings;
+    settings.coop_health = get_coop_shared_health() ? 0u : 1u;
+    settings.friendly_fire = get_coop_friendly_fire() ? 1u : 0u;
+    bmh::cheats::get_values(settings.cheats, kSharedCheats);
+    for (int player = 0; player < 2; player++) {
+        settings.color[player] = get_player_color(player);
+        settings.hue[player] = (uint32_t)get_player_hue(player);
+    }
+    return settings;
+}
+
+void bmh::config::use_shared_settings(const SharedSettings& settings) {
+    shared = settings;
+    shared_set.store(true);
+    bmh::cheats::use_values(settings.cheats, kSharedCheats);
+}
+
+const bmh::config::SharedSettings* bmh::config::shared_settings_in_use() {
+    return in_use();
+}
+
+std::string bmh::config::describe_shared_settings(const SharedSettings& settings) {
+    std::string text;
+    text += std::string("Co-op Health: ") + (settings.coop_health == 0 ? "Shared" : "Separate") + "\n";
+    text += std::string("Friendly Fire: ") + (settings.friendly_fire != 0 ? "On" : "Off") + "\n";
+    const std::vector<bmh::cheats::Cheat>& cheats = bmh::cheats::list();
+    std::string on;
+    for (size_t i = 0; i < cheats.size() && i < (size_t)kSharedCheats; i++) {
+        const uint32_t value = settings.cheats[i];
+        if (value == 0) {
+            continue;
+        }
+        std::string name = cheats[i].name;
+        if (!cheats[i].choices.empty() && value < cheats[i].choices.size()) {
+            name += " (" + cheats[i].choices[value] + ")";
+        }
+        on += (on.empty() ? "" : ", ") + name;
+    }
+    text += "Cheats and hacks: " + (on.empty() ? std::string("none") : on);
+    return text;
 }

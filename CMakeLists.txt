@@ -239,6 +239,26 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
 # RecompiledFuncs/<version>/recomp_overlays.inl, for the versions generated
 # (BMH_HAS_US, BMH_HAS_JP).
 target_compile_definitions(BombermanHeroRecompiled PRIVATE ${BMH_VERSION_DEFINES})
+
+# The commit built, for netplay's check that both players run the same build
+# (src/main/main.cpp): the last one that changed the code, so commits to the
+# docs alone don't keep players apart. Read at configure time.
+find_package(Git QUIET)
+if (GIT_EXECUTABLE)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" log -1 --format=%h --abbrev=12 HEAD -- src include lib lib-patches assets cmake CMakeLists.txt bmh.us.toml bmh.jp.toml aspMain.us.toml aspMain.jp.toml
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        OUTPUT_VARIABLE BMH_BUILD_ID OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
+if (NOT BMH_BUILD_ID)
+    set(BMH_BUILD_ID "unknown")
+endif()
+target_compile_definitions(BombermanHeroRecompiled PRIVATE BMH_BUILD_ID="${BMH_BUILD_ID}")
+# Configured again after a commit, pull or checkout (git appends to
+# .git/logs/HEAD), so a build without a fresh configure keeps no old id.
+if (EXISTS "${CMAKE_SOURCE_DIR}/.git/logs/HEAD")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/.git/logs/HEAD")
+endif()
 foreach(ver IN LISTS BMH_VERSIONS)
     if (TARGET RecompiledFuncsGen_${ver})
         add_dependencies(BombermanHeroRecompiled RecompiledFuncsGen_${ver})

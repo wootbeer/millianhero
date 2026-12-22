@@ -14,6 +14,7 @@
 #include <Windows.h>
 #elif !defined(__ANDROID__)
 #include <spawn.h>
+#include <cstdlib>
 extern char** environ;
 #endif
 
@@ -53,6 +54,58 @@ void bmh::restart::install(int argc, char** argv) {
         requested = true;
         ultramodern::quit();
     });
+#endif
+}
+
+void bmh::restart::start_again(const char* argument) {
+    if (relaunched.exchange(true)) {
+        return;
+    }
+#if defined(_WIN32)
+    // The test variables are for this run only.
+    SetEnvironmentVariableW(L"BMH_NETPLAY", nullptr);
+    wchar_t exe[MAX_PATH * 4];
+    DWORD length = GetModuleFileNameW(nullptr, exe, (DWORD)std::size(exe));
+    if (length == 0 || length >= std::size(exe)) {
+        std::fprintf(stderr, "Couldn't start the game again: no exe path\n");
+        return;
+    }
+    std::wstring command_line = L"\"" + std::wstring(exe, length) + L"\"";
+    if (argument != nullptr) {
+        command_line += L" ";
+        for (const char* c = argument; *c != '\0'; c++) {
+            command_line += (wchar_t)(unsigned char)*c; // ASCII flags only
+        }
+    }
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (CreateProcessW(exe, command_line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+        AllowSetForegroundWindow(process.dwProcessId);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
+    else {
+        std::fprintf(stderr, "Couldn't start the game again (error %lu)\n", GetLastError());
+    }
+#elif !defined(__ANDROID__)
+    unsetenv("BMH_NETPLAY");
+    std::vector<std::string> args = { program };
+    if (argument != nullptr) {
+        args.push_back(argument);
+    }
+    std::vector<char*> argv;
+    for (std::string& a : args) {
+        argv.push_back(a.data());
+    }
+    argv.push_back(nullptr);
+    pid_t pid;
+    int error = posix_spawn(&pid, program.c_str(), nullptr, nullptr, argv.data(), environ);
+    if (error != 0) {
+        std::fprintf(stderr, "Couldn't start the game again (error %d)\n", error);
+    }
+#else
+    (void)argument;
 #endif
 }
 

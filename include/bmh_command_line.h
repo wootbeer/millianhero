@@ -10,6 +10,15 @@ namespace bmh::command_line {
     // arguments to give the runtime. Call after recompui::config::finalize()
     // and after the games are registered.
     std::vector<std::string> process(int argc, char** argv);
+
+    // --netplay, --host, --join: the Netplay screen, once the launcher is up
+    // (src/main/launcher.cpp).
+    struct NetplayStart {
+        bool open = false;
+        bool host = false;
+        std::string join; // a join code or address:port
+    };
+    const NetplayStart& netplay_start();
 }
 
 // Portable by default (src/main/portable.cpp).

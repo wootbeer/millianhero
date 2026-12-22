@@ -9,6 +9,7 @@
 // (tools: the game's code reading the same value, at both versions' addresses).
 #include "bmh_cheats.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <unordered_map>
@@ -206,11 +207,23 @@ namespace {
         return values;
     }
 
+    // Netplay: the host's values for the session, in place of this PC's
+    // (which stay as they are, for after it).
+    std::atomic<bool> session_in_use{ false };
+    std::vector<std::atomic<uint32_t>>& session() {
+        static std::vector<std::atomic<uint32_t>> values(entries().size());
+        return values;
+    }
+
+    uint32_t value_of(size_t i) {
+        return session_in_use.load() ? session()[i].load() : wanted()[i].load();
+    }
+
     bool unlocked(Unlock which) {
         const std::vector<Entry>& all = entries();
         for (size_t i = 0; i < all.size(); i++) {
             if (all[i].unlock == which) {
-                return wanted()[i].load() != 0;
+                return value_of(i) != 0;
             }
         }
         return false;
@@ -314,6 +327,23 @@ void bmh::cheats::set_value(size_t index, uint32_t value) {
     }
 }
 
+size_t bmh::cheats::get_values(uint32_t* out, size_t max) {
+    const size_t n = std::min(max, wanted().size());
+    for (size_t i = 0; i < n; i++) {
+        out[i] = wanted()[i].load();
+    }
+    return n;
+}
+
+void bmh::cheats::use_values(const uint32_t* values, size_t count) {
+    for (size_t i = 0; i < session().size(); i++) {
+        const std::vector<std::string>& choices = entries()[i].cheat.choices;
+        const uint32_t most = choices.empty() ? 1 : (uint32_t)choices.size() - 1;
+        session()[i].store(i < count ? std::min(values[i], most) : 0);
+    }
+    session_in_use.store(true);
+}
+
 void bmh::cheats::on_frame(uint8_t* rdram) {
     const bmh::Version version = bmh::running_version();
     if (version == bmh::Version::None) {
@@ -324,7 +354,7 @@ void bmh::cheats::on_frame(uint8_t* rdram) {
     for (size_t i = 0; i < all.size(); i++) {
         const Entry& e = all[i];
         Applied& s = state[i];
-        const uint32_t value = wanted()[i].load();
+        const uint32_t value = value_of(i);
         if (value != s.value && e.restore) {
             restore_bytes(rdram, s);
         }

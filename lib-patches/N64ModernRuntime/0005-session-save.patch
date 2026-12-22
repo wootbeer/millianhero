@@ -1,0 +1,64 @@
+diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
+--- a/ultramodern/include/ultramodern/ultramodern.hpp
++++ b/ultramodern/include/ultramodern/ultramodern.hpp
+@@ -7,6 +7,7 @@
+ #include <span>
+ #include <chrono>
+ #include <filesystem>
++#include <vector>
+ 
+ #undef MOODYCAMEL_DELETE_FUNCTION
+ #define MOODYCAMEL_DELETE_FUNCTION = delete
+@@ -41,6 +42,10 @@
+ // Saving
+ void change_save_file(const std::u8string& subfolder, const std::u8string& name);
+ std::filesystem::path get_save_file_path();
++// Netplay: the game starts with this save in place of its file (every PC in a
++// session the same one); keep_on_disk false, the game's writes to it stay in
++// memory and the file isn't touched. Set before the game starts.
++void set_session_save(const std::vector<char>& image, bool keep_on_disk);
+ 
+ // Thread queues.
+ constexpr PTR(PTR(OSThread)) running_queue = (PTR(PTR(OSThread)))-1;
+diff --git a/librecomp/src/pi.cpp b/librecomp/src/pi.cpp
+--- a/librecomp/src/pi.cpp
++++ b/librecomp/src/pi.cpp
+@@ -98,6 +98,17 @@
+ 
+ const std::u8string save_folder = u8"saves";
+ 
++// Netplay (ultramodern::set_session_save).
++static bool session_save_set = false;
++static bool session_save_on_disk = true;
++static std::vector<char> session_save;
++
++void ultramodern::set_session_save(const std::vector<char>& image, bool keep_on_disk) {
++    session_save = image;
++    session_save_set = true;
++    session_save_on_disk = keep_on_disk;
++}
++
+ extern std::filesystem::path config_path;
+ 
+ std::filesystem::path ultramodern::get_save_file_path() {
+@@ -113,6 +124,9 @@
+ }
+ 
+ void update_save_file() {
++    if (!session_save_on_disk) {
++        return; // a session's save that isn't this PC's
++    }
+     bool saving_failed = false;
+     {
+         std::ofstream save_file = recomp::open_output_file_with_backup(ultramodern::get_save_file_path(), std::ios_base::binary);
+@@ -246,6 +260,10 @@
+     save_context.save_buffer.resize(get_save_size(recomp::get_save_type()));
+ 
+     read_save_file();
++    if (session_save_set) {
++        std::fill(save_context.save_buffer.begin(), save_context.save_buffer.end(), 0);
++        std::copy_n(session_save.begin(), std::min(session_save.size(), save_context.save_buffer.size()), save_context.save_buffer.begin());
++    }
+ 
+     save_context.saving_thread = std::thread{saving_thread_func, PASS_RDRAM};
+ }

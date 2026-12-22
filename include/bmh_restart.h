@@ -8,4 +8,7 @@ namespace bmh::restart {
     // If Restart was chosen, starts the game again. Call right before the
     // process ends; it does nothing after the first call.
     void relaunch_if_requested();
+    // Starts the game again now, fresh, with `argument` (a flag such as
+    // --netplay) or none. Desktop only.
+    void start_again(const char* argument);
 }

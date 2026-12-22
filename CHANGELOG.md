@@ -28,6 +28,14 @@
   Bombermen are told apart. The suit takes the color and the gloves, boots and
   antenna a matching one; the face and belt stay. Player 1's color works with
   one player too. Player 2 has a shadow.
+- Netplay (launcher): co-op online for two. The host is player 1 with the
+  camera, the joiner player 2; each keeps their own color. Join codes, a
+  public games list tagged USA or JP (players need the same ROM), or an
+  address. The game plays with the host's Co-op, Cheats and Hacks settings
+  and the host's save, which the joiner's PC never writes. Chat (T). If the
+  host leaves, the joiner plays on as player 1 with the camera; if the
+  joiner leaves, player 2's Bomberman leaves. `--netplay`, `--host` and
+  `--join` on the command line.
 - The HUD at the screen's edges in widescreen, as far as the Graphics tab's
   HUD Ratio allows (Original keeps it in the 4:3 area).
 

@@ -36,6 +36,8 @@
 extern std::vector<recomp::GameEntry> supported_games;
 
 namespace {
+    bmh::command_line::NetplayStart netplay;
+
     using recomp::config::Config;
     using recomp::config::ConfigOption;
     using recomp::config::ConfigOptionType;
@@ -239,6 +241,9 @@ namespace {
             "                           more. The tab can be left out when only one tab has the\n"
             "                           setting. Example: --set graphics.wm_option=fullscreen\n"
             "  --fullscreen, --windowed The Graphics tab's window mode.\n"
+            "  --netplay                Open the Netplay screen once the launcher is up.\n"
+            "  --host                   Host a netplay game at once.\n"
+            "  --join <code|address>    Join a netplay game (a join code, or address:port).\n"
             "  --list-settings          List every setting, its values and its current value.\n"
             "  --help                   This list.\n"
             "\n"
@@ -352,6 +357,19 @@ std::vector<std::string> bmh::command_line::process(int argc, char** argv) {
         else if (arg == "--windowed") {
             set("graphics.wm_option=windowed");
         }
+        else if (arg == "--netplay") {
+            netplay.open = true;
+        }
+        else if (arg == "--host") {
+            netplay.open = true;
+            netplay.host = true;
+        }
+        else if (arg == "--join") {
+            if (const char* where = next("a join code or address:port")) {
+                netplay.open = true;
+                netplay.join = where;
+            }
+        }
         else if (arg == "--game") {
             if (const char* g = next("a game (us, jp or bmh)")) game = game_alias(g);
         }
@@ -399,4 +417,8 @@ std::vector<std::string> bmh::command_line::process(int argc, char** argv) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Bomberman Hero Recompiled", message.c_str(), nullptr);
     }
     return passed;
+}
+
+const bmh::command_line::NetplayStart& bmh::command_line::netplay_start() {
+    return netplay;
 }

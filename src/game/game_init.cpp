@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "recomp.h"
+#include "ultramodern/ultramodern.hpp"
 
 #include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
@@ -37,14 +38,23 @@ uint64_t bmh::frame_count() {
 }
 
 namespace {
-    using debug_clock = std::chrono::steady_clock;
+    // The scripts' clock, in milliseconds: the wall clock, or in the
+    // runtime's deterministic mode (netplay, the sync test) the game's own
+    // retraces, so a script plays out the same however fast the game runs.
+    uint64_t debug_ms() {
+        if (ultramodern::is_deterministic()) {
+            return ultramodern::deterministic_vi_count() * 1000 / 60;
+        }
+        static const auto zero = std::chrono::steady_clock::now();
+        return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - zero).count();
+    }
     std::mutex segment_times_mutex;
-    std::unordered_map<uint32_t, debug_clock::time_point> segment_times;
+    std::unordered_map<uint32_t, uint64_t> segment_times;
 }
 
 void bmh::debug_input_segment_loaded(uint32_t rom) {
     std::lock_guard lock(segment_times_mutex);
-    segment_times[rom] = debug_clock::now();
+    segment_times[rom] = debug_ms();
 }
 
 uint16_t bmh::debug_input(int port, float* x, float* y) {
@@ -81,12 +91,12 @@ uint16_t bmh::debug_input(int port, float* x, float* y) {
     if (script.empty()) {
         return 0;
     }
-    static const debug_clock::time_point started = debug_clock::now();
-    const debug_clock::time_point now = debug_clock::now();
+    static const uint64_t started = debug_ms();
+    const uint64_t now = debug_ms();
     uint16_t ret = 0;
     std::lock_guard lock(segment_times_mutex);
     for (const Press& p : script) {
-        debug_clock::time_point from = started;
+        uint64_t from = started;
         if (p.rom != 0) {
             auto found = segment_times.find(p.rom);
             if (found == segment_times.end()) {
@@ -94,7 +104,7 @@ uint16_t bmh::debug_input(int port, float* x, float* y) {
             }
             from = found->second;
         }
-        const uint64_t ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(now - from).count();
+        const uint64_t ms = now - from;
         if (ms >= p.start && ms < p.start + p.length) {
             ret |= p.buttons;
             if (p.x != 0 || p.y != 0) {
@@ -112,7 +122,10 @@ void bmh::on_game_init(uint8_t* rdram, recomp_context* ctx) {
     frames = 0;
 }
 
+extern "C" void bmh_sync_frame(uint8_t* rdram); // src/game/sync_test.cpp
+
 extern "C" void bmh_frame_swap(uint8_t* rdram, void* ctx) {
+    bmh_sync_frame(rdram);
     recomp_run_ui_callbacks(rdram, static_cast<recomp_context*>(ctx));
     bmh::cheats::on_frame(rdram);
     frames++;

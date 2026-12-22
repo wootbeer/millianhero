@@ -81,12 +81,28 @@ runs (Shared).
    tinted and the pinks turned to an accent hue, and the segment commands
    pointed at the copies (src/game/player_colors.cpp). Player 2's shadow:
    the shadows' func_8006E1B4 run for it after the game's.
-4. The Co-op tab: done with Second Player, Co-op Health, Co-op Friendly Fire
-   and the colors. Names come with netplay.
-5. Netplay from the other ports (lockstep, deterministic mode, sessions, join
-   codes, chat, names). Players in a game share a ROM version, as in PaxDino:
-   the USA and Japanese versions' code differs, so they can't play each other
-   in lockstep. The server browser tags each game with its host's ROM (USA or
-   Japan) and marks the ones matching the ROM loaded here; joining another
-   says to load that ROM with Change ROM (PaxDino's PublicGame pal/same_rom).
-6. Player 1 leaving: player 2 takes over player 1's camera.
+4. Done: the Co-op tab, with Second Player, Co-op Health, Co-op Friendly
+   Fire and the colors. Names are netplay's (the Netplay screen).
+5. Done: netplay, from PaxDino's (src/main/netplay.cpp): lockstep over UDP,
+   each PC running the whole game in the runtime's deterministic mode, the
+   two players' controller reads swapped each sweep. The host is player 1,
+   the joiner player 2. Join codes and the public list come from the
+   matchmaker (tools/matchmaker); the list tags each game USA or JP, and
+   players on different ROMs are refused with a message saying which ROM the
+   host has. The session uses the host's Co-op and Cheats/Hacks settings
+   (src/main/coop_config.cpp's SharedSettings) and the host's save, sent to
+   the joiner before the start and never written on the joiner's PC
+   (src/main/session_save.cpp, N64ModernRuntime 0005). Each player keeps
+   their own color (the host's Player 1 Color, the joiner's Player 1 Color,
+   or their Player 2 Color if that's taken). RDRAM is hashed every 120 reads
+   to catch a desync (src/game/sync_test.cpp; the threads' host pointers
+   are left out, N64ModernRuntime 0006). Chat: T.
+   Tested on one PC with two instances: USA and Japanese sessions stayed
+   identical frame for frame over several minutes, with both Bombermen
+   playing.
+6. Done: the host leaving. The joiner plays on alone; their Bomberman takes
+   player 1's place (the camera and the HUD's first row) in their color. The
+   joiner leaving: player 2's Bomberman leaves the host's game.
+
+Still to check: items player 2 picks up, stage clear and game over (also
+online), other forms (vehicles), and the Co-op tab's look.

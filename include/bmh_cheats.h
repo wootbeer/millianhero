@@ -26,6 +26,12 @@ namespace bmh::cheats {
     // otherwise. The game picks it up on its next frame.
     void set_value(size_t index, uint32_t value);
 
+    // This PC's values, in list() order, into out (up to max); how many.
+    size_t get_values(uint32_t* out, size_t max);
+    // Netplay: the session's values (the host's) from now on, whatever the
+    // tabs say; a value past a cheat's choices is taken as its last.
+    void use_values(const uint32_t* values, size_t count);
+
     // Adds the Cheats and Hacks tabs. Call before recompui::config::finalize().
     void add_tabs();
 

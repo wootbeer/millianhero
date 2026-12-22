@@ -22,6 +22,7 @@
 // update and prints, now and then, the ranges the update changed (outside its
 // stack): what the swap has to cover.
 #include <cmath>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -433,6 +434,29 @@ namespace {
         log(beside_player1 ? "is back" : "joins");
     }
 
+    std::atomic<bool> takeover_requested{ false };
+    bool taken_over = false; // player 1 is player 2's Bomberman now, in its color
+
+    // Player 2 becomes player 1 (take_over_player1): player 1's model slots
+    // go back to the game and player 2's state is put in its place, for good;
+    // its bombs and blasts are then player 1's.
+    void take_over(uint8_t* rdram, recomp_context* ctx, const Places& at) {
+        for (uint32_t obj = 0; obj < 2; obj++) {
+            ctx->r4 = obj;
+            at.free_object(rdram, ctx);
+        }
+        p2.state.load(rdram, at);
+        p2.status = Status::Out;
+        taken_over = true;
+        for (bool& b : p2.bombs) {
+            b = false;
+        }
+        for (bool& b : p2.blasts) {
+            b = false;
+        }
+        log("takes player 1's place");
+    }
+
     // Player 2 leaves: its model slots go back to the game.
     void leave(uint8_t* rdram, recomp_context* ctx, const Places& at, Status then) {
         as_player2(rdram, at, p2.state, [&] {
@@ -488,6 +512,10 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
     }
     p2.updates++;
 
+    if (takeover_requested.exchange(false) && live()) {
+        take_over(rdram, ctx, *at);
+        return;
+    }
     if (!wanted(p2.updates)) {
         if (live()) {
             leave(rdram, ctx, *at, Status::Out);
@@ -632,6 +660,10 @@ extern "C" void bmh_coop_bombs_end(uint8_t* rdram, void* ctx) {
     }
 }
 
+void bmh::coop::take_over_player1() {
+    takeover_requested.store(true);
+}
+
 void bmh::coop::draw_hud(uint8_t* rdram, recomp_context* ctx) {
     const Places* at = places();
     if (at == nullptr || p2.status == Status::Out || p2.state.bytes.empty() || byte_at(rdram, at->hud_shown) == 0) {
@@ -719,7 +751,7 @@ extern "C" void bmh_coop_player1_draw_begin(uint8_t* rdram, void* ctx) {
 extern "C" void bmh_coop_player1_draw_end(uint8_t* rdram, void* ctx) {
     (void)ctx;
     if (player1_draw_start != 0) {
-        bmh::player_colors::recolor(rdram, 0, player1_draw_start);
+        bmh::player_colors::recolor(rdram, taken_over ? 1 : 0, player1_draw_start);
         player1_draw_start = 0;
     }
 }
