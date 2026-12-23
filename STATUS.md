@@ -248,8 +248,11 @@ Later scenes sampled with BMH_DEBUG_LEVEL, English mode only: story maps 139,
 stages 5, 13, 24 and 65 run. The number drawn into a line
 (jp_func_80089DE0) is only in story maps 173 and 174 (the Slider Race's time)
 and 180 and 185 (the total score): the English line's pixels are the USA
-version's in 173, 180 and 185. Not checked by eye: the other story maps. Known differences left alone: jp_func_800714B0
-counts to 0x1F where the USA version counts to 0x2E, jp_func_800842DC and
+version's in 173, 180 and 185. The other 36 story maps with text (128 to
+186) read cleanly too, and pausing in netplay with English text shows the same
+menu on both sides and stays in sync.
+
+Known differences left alone: jp_func_800714B0 counts to 0x1F where the USA version counts to 0x2E, jp_func_800842DC and
 jp_func_80084350 use 0x12C where it uses 0xB4, and one screen only the USA
 version has. None is known to be about text.
 

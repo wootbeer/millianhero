@@ -14,15 +14,15 @@ fails if a file in it is named or headed like an N64 ROM.
      the APK too);
    - `file_to_c(.exe)`, a build tool that ends up in the desktop build folder (`build/`).
 
-2. **A second checkout for Android**, so the desktop one stays on `main`:
+2. **A second checkout for Android**, so the two builds stay apart:
 
-       git clone -b android https://github.com/wootbeer/millianhero millianhero-android
+       git clone https://github.com/wootbeer/millianhero millianhero-android
        cd millianhero-android
        git submodule update --init --recursive
 
    Then copy `RecompiledFuncs/` and `rsp/` into it from the desktop checkout. Copy them
    again whenever the desktop build regenerates them (after a change to `bmh.<version>.toml`
-   or the symbols, e.g. when main is merged into this branch).
+   or the symbols, e.g. after a `git pull` that brings one).
 
 3. **Android Studio, SDK Manager, SDK Tools** (tick "Show Package Details"):
    NDK **28.2.13676358** and CMake **3.31.6**. Gradle tries to install these itself when

@@ -1,0 +1,54 @@
+Rectangle and scissor origins at the window's own edges.
+
+G_EX_ORIGIN_LEFT and RIGHT follow the HUD ratio setting (16:9 by default), so a scissor made with
+them stopped there in wider windows, and at 4:3 with the setting on Original. Origins 0x500 (left)
+and 0x600 (right) are the window's edges whatever it says, and aren't rounded down to whole N64
+pixels. Used by the sky (src/game/sky.cpp).
+
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -228,7 +228,14 @@
+     }
+     
+     int32_t RDP::movedFromOrigin(int32_t x, uint16_t ori) {
+-        if (ori < G_EX_ORIGIN_NONE) {
++        // The window's own edges (see convertFixedRect): 0x500 left, 0x600 right.
++        if (ori == 0x500) {
++            return x;
++        }
++        else if (ori == 0x600) {
++            return x + (colorImage.width * 4);
++        }
++        else if (ori < G_EX_ORIGIN_NONE) {
+             return x + ((ori * colorImage.width * 4) / G_EX_ORIGIN_RIGHT);
+         }
+         else {
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -55,7 +55,14 @@
+     RenderRect convertFixedRect(FixedRect rect, hlslpp::float2 resScale, int32_t fbWidth, float aspectRatioScale, float extOriginPercentage, int32_t horizontalMisalignment, uint16_t leftOrigin, uint16_t rightOrigin) {
+         if (!rect.isNull()) {
+             auto computeOrigin = [=](uint16_t origin) {
+-                if (origin < G_EX_ORIGIN_NONE) {
++                // The window's own edges, wherever the HUD ratio puts G_EX_ORIGIN_LEFT and RIGHT.
++                if (origin == 0x500) {
++                    return 0L;
++                }
++                else if (origin == 0x600) {
++                    return long(fbWidth);
++                }
++                else if (origin < G_EX_ORIGIN_NONE) {
+                     return std::lround(((fbWidth * origin) / G_EX_ORIGIN_RIGHT) * extOriginPercentage + (fbWidth / 2) * (1.0f - extOriginPercentage));
+                 }
+                 else {
+@@ -64,7 +71,7 @@
+             };
+ 
+             auto correctMisalignment = [=](int32_t coord, uint16_t origin) {
+-                if (origin < G_EX_ORIGIN_NONE) {
++                if ((origin < G_EX_ORIGIN_NONE) && (origin != 0x500) && (origin != 0x600)) {
+                     return int32_t(coord - (coord % std::lround(resScale[1]))) - horizontalMisalignment;
+                 }
+                 else {

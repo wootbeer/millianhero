@@ -7,10 +7,9 @@
 //
 // The game's picture also starts up to 8 pixels from the left and 4 from the
 // top as it scrolls, and its last column is wrong (it reads a texel past the
-// ones loaded): a TV's overscan hid that. So the copies overlap by 8 pixels,
-// drawn from left to right, each over the last one's end, and a pass
-// underneath from the picture's row above fills the top. The waves smear more
-// of both ends: see kWaveCut.
+// ones loaded): a TV's overscan hid that. So each copy ends 8 pixels early,
+// where the next begins, and a pass underneath from the picture's row above
+// fills the top. The waves smear more of both ends: see kWaveCut.
 //
 // Hooks (bmh.*.toml): bmh_sky_draw at the start of both draw functions
 // (the standard sky and the one with waves), instead of the rest of them
@@ -38,7 +37,11 @@ namespace {
     constexpr uint32_t kWavePhaseJp = 0x801779D4;
     constexpr float kScreenWidth = 320.0f;
     // From one copy to the next: the scroll moves the start within 8 pixels.
-    constexpr int kStep = 320 - 8;
+    // The last 8 are cut off: the bad column, and so that no copy is just as
+    // wide as the N64's screen, which RT64 would stretch over the window
+    // (that hid the blank sides whenever the scroll was at a multiple of 8).
+    constexpr int kCut = 8;
+    constexpr int kStep = 320 - kCut;
     // The waves move each line up to 5 texels (20 pixels) sideways, past the
     // texels loaded, which smeared both ends of each copy: they're cut off
     // here, and the copies are that much closer.
@@ -69,19 +72,19 @@ namespace {
         }
     };
 
-    // Cuts both ends off the texture rectangles from `begin` to `end`.
-    void cut_lines(uint8_t* rdram, gpr begin, gpr end) {
+    // Cuts pixels off the ends of the texture rectangles from `begin` to `end`.
+    void cut(uint8_t* rdram, gpr begin, gpr end, int left, int right) {
         for (gpr at = begin; at < end; at += 8) {
             // gSPTextureRectangle: 0xE4, lrx, lry; tile, ulx, uly; then S and
             // T in the next command's second word.
             if (((uint32_t)MEM_W(0, at) >> 24) != 0xE4) {
                 continue;
             }
-            MEM_W(0, at) = MEM_W(0, at) - ((kWaveCut * 4) << 12);
-            MEM_W(4, at) = MEM_W(4, at) + ((kWaveCut * 4) << 12);
+            MEM_W(0, at) = MEM_W(0, at) - ((right * 4) << 12);
+            MEM_W(4, at) = MEM_W(4, at) + ((left * 4) << 12);
             // A quarter of a texel a pixel, in 1/32 texels.
             const uint32_t st = (uint32_t)MEM_W(12, at);
-            MEM_W(12, at) = (int32_t)((((st >> 16) + kWaveCut * 8) << 16) | (st & 0xFFFF));
+            MEM_W(12, at) = (int32_t)((((st >> 16) + left * 8) << 16) | (st & 0xFFFF));
             at += 16;
         }
     }
@@ -117,22 +120,24 @@ extern "C" int bmh_sky_draw(uint8_t* rdram, void* ctx_ptr, int wave) {
             ctx->f14.fl = row_y;
             const gpr begin = List(rdram).head;
             draw(rdram, ctx);
-            if (wave) {
-                cut_lines(rdram, begin, List(rdram).head);
-            }
+            // Not the outer ends: with them the copies reach across 32:9.
+            const int ends = wave ? kWaveCut : 0;
+            cut(rdram, begin, List(rdram).head, copy != -1 ? ends : 0, copy != 1 ? (wave ? kWaveCut : kCut) : 0);
         }
     };
 
+    const float above = std::floor(y / 4.0f) * 4.0f;
     drawing = true;
     {
         List list(rdram);
-        // gEXEnable (src/game/hud.cpp), gEXPushScissor and gEXSetScissor: the whole window.
+        // gEXEnable (src/game/hud.cpp), gEXPushScissor and gEXSetScissor from
+        // the window's left edge to its right (lib-patches/rt64/0030), not the
+        // HUD's.
         list.cmd(0x00525464, 0x10000064);
         list.cmd(0x64000017, 0);
-        list.cmd(0x64000005, (0x0u << 2) | (0x400u << 14));
+        list.cmd(0x64000005, (0x500u << 2) | (0x600u << 14));
         list.cmd(0, 240u * 4);
     }
-    const float above = std::floor(y / 4.0f) * 4.0f;
     if (above != y) {
         row(above);
     }
