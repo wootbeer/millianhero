@@ -212,7 +212,18 @@ broken lines are text the Japanese code puts together itself (its own glyph
 numbers) and draws with that font. Neither named glyph function
 (Cutscene_RenderChar, Japan jp_func_8008A7B4; Demo_RenderChar, Japan
 jp_func_8005BE10) is called on the way through the file select: its text
-has a drawer of its own, still to find. Still to check: the area select, the
+has a drawer of its own, still to find.
+
+The file select's code: all 21 functions of the Japanese overlay (ROM
+0x155E20, at 0x80330000) have an exact USA twin, 17 of them in the USA's
+overlay at ROM 0x153B70. Their data addresses differ by the overlay's own
+layout (most Japanese data sits 0x40 below the USA's) and by a few
+globals (the current file, 0x8013355C in Japan, 0x8013488C in the USA);
+none of the data they point to looks like text, and no code points into
+the file loaded to 0x80383000. So the message box's strings are reached
+through a pointer the code is given (a table in a loaded file, or built
+at run time). Next: dump RAM with the file select up in both versions and
+find the message box's string by where its pointer is kept. Still to check: the area select, the
 cutscenes' text, the file select's message box, then a real option on the
 launcher or the General tab, and netplay (both players need the same text,
 or the string pointer differs).
