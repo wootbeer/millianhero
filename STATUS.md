@@ -244,7 +244,22 @@ highlighted, about a second on the test route; holding there (only the
 first press on the file select) shows it, and its text changes as it
 goes, so it looks built at run time rather than taken from these tables.
 Where these tables' strings are drawn is still to find; the code is not
-kept until that's known. Still to check: the area select, the
+kept until that's known.
+
+The box's message isn't handed to any function as glyph numbers: with the
+box held on screen, every call the file select's code makes outside its
+overlay (56 functions) was logged for an argument pointing at a 0xFFFF-ended
+glyph string, or at a structure holding a pointer to one, and none did.
+The overlay's code and data hold no address or segment offset into the file
+loaded to 0x80383000 at the file select (Japan ROM 0xB84CF0, 0x3250 bytes;
+USA 0xB7B260, 0x38E0, which English mode puts in its place). So the box's
+message may be a picture in that file, picked by the file's own index, and
+drawn with the Japanese version's sizes. A lead: the code reads a table of
+12-byte entries at Japan 0x80324938 (USA 0x80324998), which looks like
+layout. Next: compare the two files' headers and that table, then draw the
+box with the USA values. (The paired functions' differing constants need
+checking by hand: the recompiler merges functions that fall into each
+other, so a pairing can match the wrong code.) Still to check: the area select, the
 cutscenes' text, the file select's message box, then a real option on the
 launcher or the General tab, and netplay (both players need the same text,
 or the string pointer differs).
