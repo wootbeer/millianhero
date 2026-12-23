@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -19,6 +18,7 @@
 #include "librecomp/game.hpp"
 #include "recomp.h"
 
+#include "bmh_config.h"
 #include "bmh_debug_log.h"
 #include "bmh_english_text.h"
 #include "bmh_recomp_hooks.h"
@@ -26,26 +26,29 @@
 
 namespace {
     std::mutex rom_mutex;
-    std::vector<uint8_t> us_rom; // big-endian, as installed
-    bool us_rom_tried = false;
+    std::vector<uint8_t> us_rom; // big-endian, as installed; kept once it's found
+
+    uint32_t rom_word(const std::vector<uint8_t>& rom, uint32_t at) {
+        return (uint32_t)rom[at] << 24 | (uint32_t)rom[at + 1] << 16 | (uint32_t)rom[at + 2] << 8 | rom[at + 3];
+    }
 
     const std::vector<uint8_t>& usa_rom() {
         std::lock_guard lock{ rom_mutex };
-        if (!us_rom_tried) {
-            us_rom_tried = true;
+        if (us_rom.empty()) { // it may be installed while the launcher is open
             std::ifstream f(recomp::get_config_path() / "bmh.n64.us.1.0.z64", std::ios::binary);
             if (f) {
                 us_rom.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+            }
+            // The launcher checks a ROM as it's installed; this, that it's
+            // still that one (its size and header checksum).
+            if (us_rom.size() != 0xC00000 || rom_word(us_rom, 0x10) != 0x4446FDD6 || rom_word(us_rom, 0x14) != 0xE3788208) {
+                us_rom.clear();
             }
             if (bmh::debug_log_enabled()) {
                 std::fprintf(stderr, "[BMH TEXT] USA ROM %s (%zu bytes)\n", us_rom.empty() ? "not found" : "found", us_rom.size());
             }
         }
         return us_rom;
-    }
-
-    uint32_t rom_word(const std::vector<uint8_t>& rom, uint32_t at) {
-        return (uint32_t)rom[at] << 24 | (uint32_t)rom[at + 1] << 16 | (uint32_t)rom[at + 2] << 8 | rom[at + 3];
     }
 
     uint32_t read32(uint8_t* rdram, uint32_t addr) {
@@ -208,19 +211,32 @@ namespace {
         }
     }
 
-    bool wanted() {
-        // For now a test switch; the option comes once the text is checked.
-        static const bool on = std::getenv("BMH_ENGLISH_TEXT") != nullptr;
-        return on && bmh::running_version() == bmh::Version::JP;
+    // Decided as the game starts, and kept while it runs: what's on screen
+    // and in memory can't change halfway. Only the game's thread uses it.
+    bool on = false;
+
+    // As the game's main segment loads, so before anything is drawn.
+    void decide() {
+        on = bmh::running_version() == bmh::Version::JP && bmh::config::get_english_text() && !usa_rom().empty();
+    }
+
+    // Every menu's messages at once: in netplay each PC must take its memory
+    // in the same order.
+    void copy_messages(uint8_t* rdram, const std::vector<uint8_t>& us) {
+        for (Messages& m : messages) {
+            if (m.copy == 0) {
+                m.copy = copy_rom_to_heap(rdram, us, m.us_rom, kMessagesSize);
+            }
+        }
     }
 }
 
 extern "C" int bmh_english_text(void) {
-    if (!wanted()) {
-        return 0;
-    }
-    static const bool rom = !usa_rom().empty();
-    return rom ? 1 : 0;
+    return on ? 1 : 0;
+}
+
+bool bmh::english_text::available() {
+    return !usa_rom().empty();
 }
 
 extern "C" int32_t bmh_english_line_time(int32_t line, int32_t jp_time) {
@@ -246,15 +262,16 @@ extern "C" void bmh_english_letter(uint64_t* s, uint64_t* t) {
 
 void bmh::english_text::segment_loaded(uint8_t* rdram, uint32_t rom, uint32_t ram, uint32_t size) {
     constexpr uint32_t kJpGameRom = 0x4DE90;
-    if (!wanted()) {
+    if (rom == kJpGameRom) {
+        decide();
+    }
+    if (!on) {
         return;
     }
     const std::vector<uint8_t>& us = usa_rom();
-    if (us.empty()) {
-        return;
-    }
     if (rom == kJpGameRom) {
         replace_tables(rdram, us);
+        copy_messages(rdram, us);
         return;
     }
     if (rom == kJpSprites.rom && size == kJpSprites.size && ram == kSpritesRam) {
@@ -272,20 +289,14 @@ void bmh::english_text::segment_loaded(uint8_t* rdram, uint32_t rom, uint32_t ra
 }
 
 extern "C" void bmh_english_message(uint8_t* rdram, int32_t message, uint64_t* x, uint64_t* table) {
-    if (!wanted()) {
+    (void)rdram;
+    if (!on) {
         return;
     }
-    const std::vector<uint8_t>& us = usa_rom();
     const uint32_t jp_table = (uint32_t)*table;
-    for (Messages& m : messages) {
-        if (m.jp_table != jp_table || us.size() < (size_t)m.us_rom + kMessagesSize) {
+    for (const Messages& m : messages) {
+        if (m.jp_table != jp_table || m.copy == 0) {
             continue;
-        }
-        if (m.copy == 0) {
-            m.copy = copy_rom_to_heap(rdram, us, m.us_rom, kMessagesSize);
-        }
-        if (m.copy == 0) {
-            return;
         }
         *table = (uint64_t)(int64_t)(int32_t)m.copy;
         for (const MessageX& mx : kMessageX) {

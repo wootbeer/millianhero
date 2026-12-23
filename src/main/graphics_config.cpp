@@ -96,6 +96,7 @@ void bmh::config::apply_texture_packs() {
 }
 
 void bmh::config::lock_game_start_options() {
+    lock_general_start_options();
     if (graphics_options_added) {
         recompui::config::get_graphics_config().update_option_disabled(texture_packs_id, true);
     }

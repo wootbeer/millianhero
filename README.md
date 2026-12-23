@@ -40,7 +40,8 @@ been played through on it yet. See [STATUS.md](STATUS.md).
 - Android: plays with a controller or a handheld's own controls, and
   on-screen buttons.
 
-Planned: the Japanese version with the USA version's English text.
+The Japanese version can play with the USA version's English text (General tab,
+English Text), if both ROMs are installed.
 
 ## Game Files
 You need your own data file, any supported version:

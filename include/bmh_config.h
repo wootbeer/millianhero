@@ -15,6 +15,9 @@ namespace bmh::config {
     void add_general_options(recomp::config::Config& general);
 
     bool get_rumble_pak();
+    // English Text (General tab): the Japanese version with the USA
+    // version's text (src/game/english_text.cpp).
+    bool get_english_text();
     // The Co-op tab (src/main/coop_config.cpp): call before
     // recompui::config::finalize().
     void add_coop_tab();
@@ -46,6 +49,7 @@ namespace bmh::config {
         uint32_t cheats[kSharedCheats] = {}; // each Cheats and Hacks option's value (bmh::cheats::list())
         uint32_t color[4] = {};     // each port's player's Color
         uint32_t hue[4] = {};       // and Custom Hue
+        uint32_t english_text = 0;  // English Text, if the host has the USA ROM for it
     };
     // This PC's (its Player 1 and 2 Colors in color[0] and [1]).
     SharedSettings get_shared_settings();
@@ -79,6 +83,7 @@ namespace bmh::config {
     void apply_texture_packs();
     // Greys out options that only apply before the game starts.
     void lock_game_start_options();
+    void lock_general_start_options(); // the General tab's (called by the above)
 }
 
 #endif

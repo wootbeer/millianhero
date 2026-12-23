@@ -176,8 +176,9 @@ that driver doesn't play in real time, so it can't show this problem.)
 
 ## The Japanese version with English text
 
-Works in every scene checked so far, still behind a test switch
-(BMH_ENGLISH_TEXT). While the Japanese version runs, src/game/english_text.cpp
+The General tab's English Text (Japanese Version), off by default; read as the
+game starts. Works in every scene checked so far. While the Japanese version
+runs, src/game/english_text.cpp
 reads the USA ROM installed beside it (both ROMs are needed) and replaces what
 holds the text. There are five kinds:
 
@@ -230,7 +231,9 @@ counts to 0x1F where the USA version counts to 0x2E, jp_func_800842DC and
 jp_func_80084350 use 0x12C where it uses 0xB4, and one screen only the USA
 version has. None is known to be about text.
 
-Left to do: a real option in place of the test switch, and netplay (the
-story's line times and the string pointers are part of the game's state, so
-both players need the same choice).
+Netplay: the story's line times and the string pointers are part of the
+game's state, so the host's choice is used by both (SharedSettings), and a
+joiner without the USA ROM is told so and can't join. Checked with the option
+on for the host only: both show English, 0 of 1,867 frames differ through a
+new game's opening. Alone without the USA ROM, the option does nothing.
 

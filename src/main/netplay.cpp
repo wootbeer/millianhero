@@ -86,6 +86,7 @@ static constexpr socket_t kNoSocket = -1;
 
 #include "bmh_chat.h"
 #include "bmh_config.h"
+#include "bmh_english_text.h"
 #include "bmh_http.h"
 #include "bmh_pak.h"
 #include "bmh_upnp.h"
@@ -1282,6 +1283,7 @@ namespace {
     bmh::config::SharedSettings sane_settings(bmh::config::SharedSettings settings) {
         settings.coop_health = settings.coop_health != 0 ? 1u : 0u;
         settings.friendly_fire = settings.friendly_fire != 0 ? 1u : 0u;
+        settings.english_text = settings.english_text != 0 ? 1u : 0u;
         const uint32_t colors = (uint32_t)bmh::config::player_color_names().size();
         for (int port = 0; port < kMaxPlayers; port++) {
             settings.color[port] = settings.color[port] < colors ? settings.color[port] : 0;
@@ -1294,6 +1296,7 @@ namespace {
     // port's own, which the Start has for everyone and the Welcome didn't.
     bool same_settings(const bmh::config::SharedSettings& a, const bmh::config::SharedSettings& b) {
         return a.coop_health == b.coop_health && a.friendly_fire == b.friendly_fire &&
+            a.english_text == b.english_text &&
             std::memcmp(a.cheats, b.cheats, sizeof(a.cheats)) == 0;
     }
 
@@ -1490,6 +1493,15 @@ namespace {
                 return;
             }
             if (packet.assigned >= (uint32_t)kMaxPlayers) {
+                return;
+            }
+            if (!welcomed && packet.settings.english_text != 0 && !bmh::english_text::available()) {
+                // It's part of the game's state: without the ROM the text
+                // comes from, the two games would part ways.
+                if (lobby == bmh::netplay::Lobby::Waiting) {
+                    lobby = bmh::netplay::Lobby::Failed;
+                    lobby_error = "The host plays with English Text on, which needs the USA version's ROM as well. Load it in the launcher, or ask the host to turn English Text off.";
+                }
                 return;
             }
             if (!welcomed) {

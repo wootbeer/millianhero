@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "bmh_cheats.h"
+#include "bmh_english_text.h"
 #include "recompui/config.h"
 
 namespace {
@@ -156,6 +157,7 @@ bmh::config::SharedSettings bmh::config::get_shared_settings() {
     SharedSettings settings;
     settings.coop_health = get_coop_shared_health() ? 0u : 1u;
     settings.friendly_fire = get_coop_friendly_fire() ? 1u : 0u;
+    settings.english_text = get_english_text() && bmh::english_text::available() ? 1u : 0u;
     bmh::cheats::get_values(settings.cheats, kSharedCheats);
     for (int player = 0; player < 2; player++) {
         settings.color[player] = get_player_color(player);
@@ -178,6 +180,9 @@ std::string bmh::config::describe_shared_settings(const SharedSettings& settings
     std::string text;
     text += std::string("Co-op Health: ") + (settings.coop_health == 0 ? "Shared" : "Separate") + "\n";
     text += std::string("Friendly Fire: ") + (settings.friendly_fire != 0 ? "On" : "Off") + "\n";
+    if (settings.english_text != 0) {
+        text += "English Text (Japanese Version): On\n";
+    }
     const std::vector<bmh::cheats::Cheat>& cheats = bmh::cheats::list();
     std::string on;
     for (size_t i = 0; i < cheats.size() && i < (size_t)kSharedCheats; i++) {

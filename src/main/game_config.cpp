@@ -7,6 +7,7 @@
 
 namespace {
     const std::string rumble_pak_id = "rumble_pak";
+    const std::string english_text_id = "english_text";
 
     // Looked up by id on each read: the Config& create_general_tab() returns
     // lives in a container that moves when later tabs are created, so a
@@ -26,6 +27,15 @@ void bmh::config::add_general_options(recomp::config::Config& general) {
         true
     );
 
+    general.add_bool_option(
+        english_text_id,
+        "English Text (Japanese Version)",
+        "Plays the Japanese version with the USA version's English text, taken from your USA ROM: both ROMs must be installed."
+        "<br/><br/>"
+        "Takes effect when the game starts. Online, the host's setting is used, and both players need both ROMs when it's on.",
+        false
+    );
+
     // Shown on the Controls tab, above the mappings, instead
     // (lib-patches/RecompFrontend/0002).
     recompui::config::show_option_on_controls_tab(recompui::config::general::id, recompui::config::general::options::joystick_deadzone);
@@ -36,6 +46,22 @@ bool bmh::config::get_rumble_pak() {
         return false;
     }
     return std::get<bool>(recompui::config::get_general_config().get_option_value(rumble_pak_id));
+}
+
+bool bmh::config::get_english_text() {
+    if (const SharedSettings* s = shared_settings_in_use()) {
+        return s->english_text != 0;
+    }
+    if (!options_added) {
+        return false;
+    }
+    return std::get<bool>(recompui::config::get_general_config().get_option_value(english_text_id));
+}
+
+void bmh::config::lock_general_start_options() {
+    if (options_added) {
+        recompui::config::get_general_config().update_option_disabled(english_text_id, true);
+    }
 }
 
 #if defined(__ANDROID__)
