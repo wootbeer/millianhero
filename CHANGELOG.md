@@ -76,6 +76,8 @@
   tried on a device yet.
 
 ### Fixed
+- Netplay server: players on IPv6 shared one limit on new public games, so only
+  three of them could list a game every 10 minutes. Needs a `wrangler deploy`.
 - Turning Level Select off during a stage it had opened could leave you on a
   stage select that ignored every button.
 - A crash as a stage, menu or scene started, when a frame was slow to draw:

@@ -28,7 +28,8 @@ It runs on Cloudflare's free plan.
    $env:BMH_MATCHMAKER = "https://millianhero-match.<your-subdomain>.workers.dev"; .\BombermanHeroRecompiled.exe
    ```
 
-`npx wrangler deploy` again after changing `worker.js`.
+`node tools/matchmaker/test.mjs` checks `worker.js` without Cloudflare. Run it, then
+`npx wrangler deploy` again, after changing `worker.js`.
 
 ## What it does
 
@@ -61,4 +62,5 @@ spaces and a little punctuation, 24 characters at most, cleaned here and in
 the game) in one more Durable Object, `Directory`. The host's polls refresh
 its entry and player count (every 10 seconds at most); it goes when the
 host's game starts or it stops hosting, or 30 seconds after the last poll.
+One address (or IPv6 network) can list 3 new games every 10 minutes.
 The game's Join panel asks for the list every 15 seconds while it's open.
