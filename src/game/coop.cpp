@@ -280,6 +280,19 @@ namespace {
         writef(rdram, at.active_stick_y, a.y);
     }
 
+    // The same on every device: a PC and a phone in netplay must turn the stick alike, and the C
+    // libraries' sin and cos can differ in the last bit. Only +, -, * and floor.
+    void portable_sincos(float angle, float& s_out, float& c_out) {
+        constexpr double half_pi = 1.5707963267948966;
+        const double q = std::floor(angle / half_pi + 0.5);
+        const double r = angle - q * half_pi, z = r * r;
+        const double s = r * (1 + z * (-1 / 6.0 + z * (1 / 120.0 + z * (-1 / 5040.0 + z * (1 / 362880.0 - z / 39916800.0)))));
+        const double c = 1 + z * (-0.5 + z * (1 / 24.0 + z * (-1 / 720.0 + z * (1 / 40320.0 - z / 3628800.0))));
+        const int quarter = (int)((int64_t)q & 3);
+        s_out = (float)(quarter == 0 ? s : quarter == 1 ? c : quarter == 2 ? -s : -c);
+        c_out = (float)(quarter == 0 ? c : quarter == 1 ? -s : quarter == 2 ? -c : s);
+    }
+
     // Port 2 as the active controller, as the stage update makes port 1
     // (func_80024744): UpdateActiveController(1), then for the cameras that
     // turn, the stick turned by the camera's angle (guRotateF about y, then
@@ -294,7 +307,8 @@ namespace {
         const int32_t camera = (int32_t)read32(rdram, at.camera_type);
         if (camera == 1 || camera == 2 || (camera >= 5 && camera <= 8)) {
             const float angle = readf(rdram, at.view_rot_y) * 3.14159265f / 180.0f;
-            const float c = std::cos(angle), s = std::sin(angle);
+            float s, c;
+            portable_sincos(angle, s, c);
             const float x = a.x, y = a.y;
             a.x = c * x + s * y;
             a.y = -s * x + c * y;

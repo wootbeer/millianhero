@@ -10,6 +10,30 @@ symbols_file_path = "BMHSyms/bmh.jp.syms.toml"
 [patches]
 
 # --- Code segments ----------------------------------------------------------
+# --- Scene ends ---------------------------------------------------------------
+# jp_func_800008C0 runs a scene until its countdown (sp+0x28, in t5 here) is 0: 16 retraces after
+# the last frame, in which the console has long drawn everything. A frame still being drawn then
+# was counted by the next scene: too many at once in its two buffers, and frames lost. It goes on
+# until this scene's own frames are done (sp+0x30: 2, plus those still out).
+[[patches.hook]]
+func = "jp_func_800008C0"
+before_vram = 0x80000AFC
+text = "ctx->r13 = bmh_scene_countdown((int32_t)ctx->r13, MEM_W(0x30, ctx->r29)); // bmh: end with no frame out"
+
+# Before the copy: until the renderer has read the last frame, whose models may be where the file
+# goes (a crash as a stage started, when a frame was slow to draw).
+[[patches.hook]]
+func = "jp_func_80000670"
+before_vram = 0x80000674
+text = "bmh_before_load(rdram); // bmh: the frames before it are read first"
+
+# Every frame's display list made (jp_func_8001D614 fills in its task): counted, so the hook above knows
+# of those the game's scheduler still holds.
+[[patches.hook]]
+func = "jp_func_8001D614"
+before_vram = 0x8001D618
+text = "bmh_frame_built(rdram); // bmh: count frames"
+
 [[patches.hook]]
 func = "jp_func_80000670"
 before_vram = 0x800007A0

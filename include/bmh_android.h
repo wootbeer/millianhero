@@ -31,6 +31,10 @@ namespace bmh::android {
 
     // While the app is in the background: returns once it's back in front.
     void wait_while_in_background();
+
+    // Once a game frame: tells Android which threads the frames need and how long they take, and
+    // logs the frame rate every 10 seconds (src/android/perf.cpp).
+    void perf_frame();
 }
 #endif
 

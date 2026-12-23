@@ -419,6 +419,7 @@ if (ANDROID)
     target_sources(BombermanHeroRecompiled PRIVATE
         ${CMAKE_SOURCE_DIR}/src/android/android_startup.cpp
         ${CMAKE_SOURCE_DIR}/src/android/touch_controls.cpp
+        ${CMAKE_SOURCE_DIR}/src/android/perf.cpp
         ${CMAKE_SOURCE_DIR}/src/android/descore/touch/descore_touch.c
     )
     # descore's touch module, drawn by the app's Java overlay rather than in GL.

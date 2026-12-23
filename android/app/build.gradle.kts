@@ -248,6 +248,7 @@ val licenseNotices = linkedMapOf(
     "GamepadMotionHelpers" to "lib/RecompFrontend/lib/GamepadMotionHelpers/LICENSE",
     "SlotMap" to "lib/SlotMap/README.md",
     "SDL2" to "licenses/SDL2.txt",
+    "SDL_GameControllerDB" to "licenses/SDL_GameControllerDB.txt",
 )
 val collectLicenses = tasks.register<CollectLicenses>("collectLicenses") {
     val root = rootProject.layout.projectDirectory.dir("..")

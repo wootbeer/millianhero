@@ -2,8 +2,8 @@
 
 Status: the native code builds and links (NDK r28c, arm64-v8a, with CMake alone) and the Java
 code compiles against API 35; every native method has its Java side and the other way round. The
-APK hasn't been built with Gradle, and nothing has run on a device yet. Next: the owner builds it
-from the Android checkout and runs it (step 1 below).
+APK builds with Gradle from a fresh clone. Nothing has run on a device yet. Next: the owner runs
+it on one (step 1 below).
 
 ## Decisions
 
@@ -34,7 +34,18 @@ FreeType 2.13.3 built from source (SHA-256 pinned). App id `io.github.wootbeer.m
   RT64's shaders declare texture arrays of 8192. Older Mali GPUs (e.g. the G52) lack it and
   show a black screen; plume logs the features at start ("Vulkan descriptor indexing: ...").
 - Adreno: the plume and rt64 Android patches (descriptor pool size, read-only depth, dithered
-  alpha compare drawn with the ubershader) are in.
+  alpha compare drawn with the ubershader) are in. Qualcomm drivers older than 0x80212000 crashed
+  copying a rendered frame back to the console's memory (Adreno 618 and 630, other ports): that
+  copy (Render to RAM) is off on them (lib-patches/rt64/0031).
+- Samsung and Mali: compared with the owner's other ports, every fix they have is in: no crash on
+  pipelines the driver refuses, shaders without non-uniform indexing, framebuffer shaders without
+  storage formats, present wait only where the loader has it, the surface after the background.
+- Slow phones: Android starts at 2x resolution, the original frame rate and no MSAA
+  (lib-patches/RecompFrontend/0031), bloom is softer (rt64 0033), and `src/android/perf.cpp`
+  keeps the game's threads on the fast cores and tells Android how long frames take. The log has
+  the frame rate, the busiest threads and slow frames (tag BMH), and RT64's own times (rt64 0032).
+- Xbox pads: the community controller list goes to SDL without its Android Xbox entries, some of
+  which put a trigger on the right stick (`src/main/main.cpp`).
 
 ## Order of work
 

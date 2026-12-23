@@ -67,7 +67,25 @@
 - The HUD at the screen's edges in widescreen, as far as the Graphics tab's
   HUD Ratio allows (Original keeps it in the 4:3 area).
 
+- Controllers SDL doesn't know itself: the community controller list
+  (SDL_GameControllerDB) comes with the game. The log names each controller
+  found, and says when one can't be used.
+- Android: lighter graphics settings on a new install (2x resolution, the
+  game's own frame rate, no anti-aliasing), softer bloom, the game's threads
+  kept on the fast cores, and the frame rate and slow frames in the log. Not
+  tried on a device yet.
+
 ### Fixed
+- A crash as a stage, menu or scene started, when a frame was slow to draw:
+  the game loaded the new files over models the renderer was still reading.
+  A slow frame at the end of a scene could also stop the game in the next one,
+  on a blank screen or halfway through a fade.
+- Windows: with display scaling above 100%, the picture came out bigger than
+  the window and cropped.
+- Netplay between a PC and a phone: the two could round the stick differently
+  and fall out of step. Both now work it out the same way.
+- Android: a crash with older Qualcomm drivers, as a rendered frame was copied
+  back to the console's memory (seen in the owner's other ports).
 - Hacks: Moon Jump did nothing. Its GameShark code tests the controller's
   bytes in a buffer this port never fills; it now tests the game's own copy
   of the buttons, in both versions. The Japanese codes for Debug Mode, Debug

@@ -10,6 +10,9 @@
 // The launcher menu is our own (src/main/launcher.cpp), so it can take
 // any supported version's ROM.
 
+#include <system_error>
+#include <sstream>
+#include <fstream>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -162,13 +165,86 @@ static RspUcodeFunc* get_rsp_microcode(const OSTask* task) {
 // recompui (ui_state.cpp) reads this as `extern SDL_Window* window`.
 SDL_Window* window = nullptr;
 
+#if defined(__ANDROID__)
+// Android: the list without its Xbox entries (Microsoft's vendor id). Its Android entries for the
+// Xbox Series controller disagree about which axes are the triggers and the right stick, and a
+// wired one on a Moto G60 got one with a trigger on a right-stick axis: remapping caught the wrong
+// input and the camera drifted. SDL's own mapping is right for Xbox pads. (From the owner's
+// earlier ports.)
+static std::string android_controller_list(const std::string& path) {
+    // Read with SDL: assets/ is inside the APK, which std::ifstream can't open.
+    std::string text;
+    if (SDL_RWops* rw = SDL_RWFromFile(path.c_str(), "rb")) {
+        const Sint64 size = SDL_RWsize(rw);
+        if (size > 0) {
+            text.resize((size_t)size);
+            text.resize(SDL_RWread(rw, text.data(), 1, (size_t)size));
+        }
+        SDL_RWclose(rw);
+    }
+    // Written to the app's storage (the working folder), by its full path: SDL looks for a
+    // relative one inside the APK.
+    std::error_code ec;
+    const std::string filtered = (std::filesystem::current_path(ec) / "gamecontrollerdb-android.txt").string();
+    std::ofstream out(filtered, std::ios::trunc);
+    if (text.empty() || !out) {
+        return path;
+    }
+    std::istringstream in(text);
+    std::string line;
+    int dropped = 0;
+    while (std::getline(in, line)) {
+        if (line.find("platform:Android") != std::string::npos && line.size() > 12 && line.compare(8, 4, "5e04") == 0) {
+            dropped++;
+            continue;
+        }
+        out << line << '\n';
+    }
+    fprintf(stderr, "[BMH] controller list: %d Android Xbox entries left to SDL\n", dropped);
+    return filtered;
+}
+#endif
+
 static ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
 
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+    // Windows: work in the screen's real pixels. Without this, at a display
+    // scale above 100% (a TV at 300% or so) Windows stretches the window while
+    // the renderer's swap chain is sized in real pixels, and the picture comes
+    // out bigger than the screen and cropped (from the owner's earlier ports).
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+
+    // The community controller list (assets/gamecontrollerdb.txt, from
+    // SDL_GameControllerDB), for pads SDL doesn't know itself: only pads SDL
+    // knows are used. Given before SDL starts, so the pads already connected
+    // are announced as controllers; added after, they went unused.
+    std::string controller_db = "assets/gamecontrollerdb.txt";
+    if (char* base = SDL_GetBasePath()) {
+        std::string beside = std::string(base) + controller_db;
+        SDL_free(base);
+        std::error_code ec;
+        if (std::filesystem::exists(beside, ec)) {
+            controller_db = beside;
+        }
+    }
+#if defined(__ANDROID__)
+    controller_db = android_controller_list(controller_db);
+#endif
+    SDL_SetHint(SDL_HINT_GAMECONTROLLERCONFIG_FILE, controller_db.c_str());
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) != 0) {
         exit_error("Failed to initialize SDL2: %s", SDL_GetError());
+    }
+    fprintf(stderr, "[BMH] controller mappings from %s: %d known in all\n", controller_db.c_str(), SDL_GameControllerNumMappings());
+    // What SDL finds, for when a controller isn't picked up: only those it
+    // takes as game controllers are used.
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        char guid[64];
+        SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), guid, sizeof(guid));
+        const char* name = SDL_JoystickNameForIndex(i);
+        fprintf(stderr, "[BMH] joystick %d: %s (%s)%s\n", i, name != nullptr ? name : "?", guid,
+            SDL_IsGameController(i) ? "" : " - not a known game controller, not used");
     }
     return {};
 }

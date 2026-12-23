@@ -11,13 +11,20 @@
 // what is a code section of the running version, so those calls change nothing.
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 #include "recomp.h"
+
+#include "ultramodern/ultra64.h"
+#include "ultramodern/ultramodern.hpp"
 
 #include "bmh_english_text.h"
 
 #include "bmh_recomp_hooks.h"
 #include "bmh_debug_log.h"
+#if defined(__ANDROID__)
+#include "bmh_android.h"
+#endif
 
 extern "C" void load_overlays(uint32_t rom, int32_t ram_addr, uint32_t size);
 extern "C" void unload_overlays(int32_t ram_addr, uint32_t size);
@@ -25,6 +32,78 @@ extern "C" void unload_overlapping_overlays(int32_t ram_addr, uint32_t size);
 
 namespace {
     bool startup_cleanup_done = false;
+}
+
+namespace {
+    // Frames the game has built (bmh_frame_built), against those handed to the renderer.
+    uint32_t frames_built = 0;
+
+    // The game's main queue (USA and Japan alike), 8 messages: the scheduler tells it of every
+    // retrace and every frame done.
+    constexpr int32_t main_queue = (int32_t)0x8016E0B8u;
+    constexpr int message_retrace = 1;
+
+    // The scheduler waits for room in the main queue to say a frame is done, before it hands over
+    // the next. While the main thread is held here nothing empties the queue: with it full, a
+    // retrace is dropped, as the console does with one that finds it full.
+    void make_room(uint8_t* rdram) {
+        OSMesgQueue* mq = TO_PTR(OSMesgQueue, main_queue);
+        if (mq->msgCount <= 0 || mq->validCount < mq->msgCount) {
+            return;
+        }
+        OSMesg* messages = TO_PTR(OSMesg, mq->msg);
+        for (int i = 0; i < mq->validCount; i++) {
+            OSMesg& entry = messages[(mq->first + i) % mq->msgCount];
+            if (MEM_H(0, (gpr)(int32_t)entry) == message_retrace) {
+                std::swap(entry, messages[mq->first]);
+                osRecvMesg(PASS_RDRAM main_queue, NULLPTR, OS_MESG_NOBLOCK);
+                return;
+            }
+        }
+    }
+}
+
+extern "C" void yield_self_1ms(uint8_t* rdram);
+
+extern "C" void bmh_frame_built(uint8_t* rdram) {
+    (void)rdram;
+    frames_built++;
+#if defined(__ANDROID__)
+    bmh::android::perf_frame();
+#endif
+}
+
+// The game's scene loop (us_func_80000964, jp_func_800008C0) as it checks its countdown: 0 ends it.
+// `frames` is 2 at the end of a scene, plus the frames not done yet: with any, the loop goes on
+// for the next message (a retrace, or a frame done) instead of leaving it to the next scene.
+extern "C" int32_t bmh_scene_countdown(int32_t countdown, int32_t frames) {
+    static int held = 0;
+    // Messages; a frame that never ends (none is known) mustn't hold the game forever.
+    constexpr int max_held = 600;
+    if (countdown != 0 || frames <= 2 || held >= max_held) {
+        held = 0;
+        return countdown;
+    }
+    held++;
+    return 1;
+}
+
+// The game loads a stage's files over the last one's without waiting for the frames still to be
+// drawn: on the console they had been read by then. Here the renderer can be behind (a slow frame,
+// shaders being made), and it read the new file's bytes as drawing commands: a crash as a stage
+// started. So first the frames the game's scheduler still holds are handed over, then the
+// renderer reads them to the end. The first part depends only on the game's own state, so both
+// players' games do the same in netplay.
+extern "C" void bmh_before_load(uint8_t* rdram) {
+    // A frame that's never handed over (none is known) mustn't hold the game forever.
+    constexpr int max_yields = 1000;
+    for (int i = 0; i < max_yields && (int32_t)(frames_built - ultramodern::submitted_display_lists()) > 0; i++) {
+        ultramodern::wait_for_display_lists();
+        make_room(rdram);
+        yield_self_1ms(rdram);
+    }
+    frames_built = ultramodern::submitted_display_lists();
+    ultramodern::wait_for_display_lists();
 }
 
 extern "C" void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, uint32_t size) {

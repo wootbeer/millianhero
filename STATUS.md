@@ -262,3 +262,45 @@ joiner without the USA ROM is told so and can't join. Checked with the option
 on for the host only: both show English, 0 of 1,867 frames differ through a
 new game's opening. Alone without the USA ROM, the option does nothing.
 
+
+## Crash as a stage started, with a slow renderer
+
+Found by starting every stage, scene and arena (maps 1 to 126) in both versions on a slow
+machine: 5 of the first 128 runs crashed (maps 10, 13, 38, 59) in RT64's display list loop, reading past the
+console's 8 MB. With the renderer held 45 ms a frame, map 13 crashed at the same command every
+time: a model's list at 0x286F18, which the next stage's files had been loaded over while the
+renderer was on it.
+
+The game draws in two buffers and loads files with nothing but time between the two: on the
+console a frame has long been read. Two places relied on that:
+
+- **The end of a scene** (`us_func_80000964`, `jp_func_800008C0`: the loop every scene runs
+  in): 16 retraces after the last frame it returns, whatever is still being drawn. The late
+  frames' "done" messages were then taken for the next scene's, which built up to 4 to 6 frames
+  in its two buffers; sending a buffer's task again while the scheduler had it broke its list
+  and lost frames. The loop now goes on until its own frames are done (`bmh_scene_countdown`).
+- **Loads during a scene** (the loader, `us_func_8000068C`, `jp_func_80000670`): before copying,
+  the frames the scheduler still holds are handed over and the renderer reads them to the end
+  (`bmh_before_load`, lib-patches/N64ModernRuntime/0009). Both are in
+  `src/game/overlay_loader.cpp`.
+
+The lost frames could also stop the game for good, on a blank screen or halfway through a fade:
+other runs of the first 128 did (maps 15, 21, 24, 33, 40, 44, 47 among them).
+
+Checked with the renderer held 45 to 120 ms a frame, four games at once: never more than 2
+frames out, each scene ends with none, no crash. Netplay on map 13 with one player's renderer
+held 40 ms: 0 of 1,399 frames differ (Japan, the joiner's), 0 of 1,443 (USA, the host's). Then
+the other 124 runs and those that crashed, with the renderer held 30 ms a frame: none crashes
+or stops. Those that had stopped, run again: all play.
+
+## Fixes from the owner's other ports
+
+- Netplay between a PC and a phone: the stick's conversion (N64ModernRuntime 0010) and player 2's
+  stick turned by the camera (`portable_sincos`, src/game/coop.cpp) no longer use the C library's
+  sin, cos and atan2, whose last bit can differ between the two. The conversion gives the same
+  stick as before at all but 29 of 4 million positions, and those by one step. PC to PC, both
+  players moving on map 66: 0 of 1,423 frames differ. PC to phone hasn't been tried.
+- Thread queues (N64ModernRuntime 0011), Windows display scaling, the community controller list
+  (src/main/main.cpp). Display scaling needs a check on Windows.
+- Android: android/PLAN.md. Render to RAM off, as older Adreno drivers get, was compared on
+  desktop with it on: title, file menu, two stages, stage select and pause draw the same.

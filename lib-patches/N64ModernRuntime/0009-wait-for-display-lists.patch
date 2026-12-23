@@ -1,0 +1,64 @@
+Wait for the renderer before new data goes where a frame's models were.
+
+On the console a frame's display list has been read long before a stage's files are copied from
+the cartridge, so games load over the last frame's models without waiting. Here the renderer can
+still be reading it (a slow frame, shaders being made): it then read the new file's bytes as
+drawing commands and ran out of the console's memory. ultramodern::wait_for_display_lists()
+returns once everything given to the renderer has been read.
+
+diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
+--- a/ultramodern/include/ultramodern/ultramodern.hpp
++++ b/ultramodern/include/ultramodern/ultramodern.hpp
+@@ -103,6 +103,11 @@
+ void deterministic_present();
+ void wait_for_deterministic_tasks();
+ void deterministic_audio_tick();
++// Until the renderer has read every display list given to it: before the game puts new data where
++// the last frame's models were.
++void wait_for_display_lists();
++// How many the game has given it since the start.
++uint32_t submitted_display_lists();
+ 
+ // Thread scheduling.
+ void check_running_queue(RDRAM_ARG1);
+diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
+--- a/ultramodern/src/events.cpp
++++ b/ultramodern/src/events.cpp
+@@ -205,6 +205,20 @@
+ 
+ 
+ extern std::atomic_bool exited;
++
++// Display lists given to the renderer and not yet read to their end.
++static std::atomic<int> pending_display_lists{ 0 };
++static std::atomic<uint32_t> display_lists_submitted{ 0 };
++
++uint32_t ultramodern::submitted_display_lists() {
++    return display_lists_submitted.load();
++}
++
++void ultramodern::wait_for_display_lists() {
++    while (pending_display_lists.load() > 0 && !exited) {
++        std::this_thread::sleep_for(std::chrono::microseconds(100));
++    }
++}
+ extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
+ 
+ void set_dummy_vi(bool odd);
+@@ -456,6 +470,7 @@
+ 
+                 [[maybe_unused]] auto renderer_start = std::chrono::high_resolution_clock::now();
+                 renderer_context->send_dl(&task_action->task);
++                pending_display_lists--;
+                 [[maybe_unused]] auto renderer_end = std::chrono::high_resolution_clock::now();
+ 
+                 dp_complete();
+@@ -653,6 +668,8 @@
+ 
+     // Send gfx tasks to the graphics action queue
+     if (task->t.type == M_GFXTASK) {
++        pending_display_lists++;
++        display_lists_submitted++;
+         events_context.action_queue.enqueue(SpTaskAction{ *task });
+     }
+     // Set all other tasks as the RSP task

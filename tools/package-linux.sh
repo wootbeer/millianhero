@@ -68,6 +68,7 @@ licenses=(
     "plutovg:lib/RecompFrontend/recompui/lib/lunasvg/plutovg/LICENSE"
     "GamepadMotionHelpers:lib/RecompFrontend/lib/GamepadMotionHelpers/LICENSE"
     "SlotMap:lib/SlotMap/README.md"
+    "SDL_GameControllerDB:licenses/SDL_GameControllerDB.txt"
 )
 for entry in "${licenses[@]}"; do
     file="${entry#*:}"

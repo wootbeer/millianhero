@@ -11,6 +11,13 @@
 extern "C" {
 #endif
 
+// src/game/overlay_loader.cpp: the game has built a frame's display list, and its loader is about
+// to copy a file.
+void bmh_frame_built(uint8_t* rdram);
+// The scene loop's countdown, held above 0 while frames are still out.
+int32_t bmh_scene_countdown(int32_t countdown, int32_t frames);
+void bmh_before_load(uint8_t* rdram);
+
 // src/game/overlay_loader.cpp: the game's loader copied ROM [rom, rom + size)
 // to ram.
 void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, uint32_t size);
