@@ -202,7 +202,17 @@ USA ROM into the runtime's heap (past the game's 8 MB). It runs with no crash,
 but where these 7 strings show is still to find: the function runs on the
 way through the file select with no string to draw (the pointer stays 0),
 and the intro and the file select's message box use other text. The
-decomp's "Demo" names may not mean the intro. Still to check: the area select, the
+decomp's "Demo" names may not mean the intro.
+
+Which file brings the font: with the title's file left unswapped, the file
+select's labels still show in English and its message box and the save
+slots' planet and area lines are still broken. The labels and the font come
+with the file loaded to 0x80383000 before the menus (USA 0xB69820); the
+broken lines are text the Japanese code puts together itself (its own glyph
+numbers) and draws with that font. Neither named glyph function
+(Cutscene_RenderChar, Japan jp_func_8008A7B4; Demo_RenderChar, Japan
+jp_func_8005BE10) is called on the way through the file select: its text
+has a drawer of its own, still to find. Still to check: the area select, the
 cutscenes' text, the file select's message box, then a real option on the
 launcher or the General tab, and netplay (both players need the same text,
 or the string pointer differs).
