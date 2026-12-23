@@ -52,5 +52,9 @@ and leave the game's own behaviour, look and balance alone.
   saved after a stage clear, loaded back with the HUD showing them, and a
   netplay session with the option on the host only stays in sync (1,523
   frames). The stats resets are at the same places as the Japanese
-  version's; a route through the stage select wasn't compared on screen.
+  version's (the decomp's 71AA0.c): a new file resets them and saves, a
+  loaded file reads them back, and only a game over resets them after that
+  (then saves). One netplay test that went through the stage select showed
+  0 gems in the stage though both games had loaded 75; it couldn't be
+  repeated, and nothing on that path resets them on purpose.
 - The European version, given a ROM.
