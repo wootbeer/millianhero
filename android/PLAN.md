@@ -72,4 +72,6 @@ at once, the menu opening mid-touch.
 
 ## Progress
 
-(Nothing yet: the first device run is step 1.)
+- A debug APK (0.0.1, both versions) builds from a fresh clone by README.md's
+  steps, on Linux: debug-signed, 16 KB aligned, no ROM in it. Not run on a
+  device yet: that's step 1.
