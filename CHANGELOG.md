@@ -76,6 +76,8 @@
   tried on a device yet.
 
 ### Fixed
+- Turning Level Select off during a stage it had opened could leave you on a
+  stage select that ignored every button.
 - A crash as a stage, menu or scene started, when a frame was slow to draw:
   the game loaded the new files over models the renderer was still reading.
   A slow frame at the end of a scene could also stop the game in the next one,

@@ -291,7 +291,17 @@ Checked with the renderer held 45 to 120 ms a frame, four games at once: never m
 frames out, each scene ends with none, no crash. Netplay on map 13 with one player's renderer
 held 40 ms: 0 of 1,399 frames differ (Japan, the joiner's), 0 of 1,443 (USA, the host's). Then
 the other 124 runs and those that crashed, with the renderer held 30 ms a frame: none crashes
-or stops. Those that had stopped, run again: all play.
+or stops. Those that had stopped, run again: all play. Last, on the finished build, the 96 stage
+runs only the old build had done and the story scenes (maps 128 to 187, both versions): 216 of
+216 play.
+
+## Stage select that ignored every button
+
+A test that jumped to map 107 (planet 4) with a save still on planet 1 came out at a stage select
+that ignored every button. With the earlier planets cleared in memory it answers, so the game's
+own route is fine. Level Select turned on for a stage and off before its end leaves a player in
+the same place. `bmh_cheat_map_start` now opens the map for that visit when the current planet's
+first stage is closed; the progress bytes go back when the map ends. Checked in both versions.
 
 ## Fixes from the owner's other ports
 

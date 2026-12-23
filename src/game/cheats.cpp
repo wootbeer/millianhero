@@ -489,7 +489,12 @@ namespace {
 
 extern "C" void bmh_cheat_map_start(uint8_t* rdram) {
     const MapAddresses& at = map_addresses();
-    map_opened = unlocked(Unlock::LevelSelect) && read8(rdram, at.mode) == 0;
+    // Level Select turned off during a stage it opened: the player comes back to
+    // a planet the save hasn't reached, where the map has nowhere to move to and
+    // ignores every button. Open the map this once, so they can leave.
+    const uint8_t planet = read8(rdram, at.progress - 7);
+    const bool stranded = planet >= 1 && planet <= 4 && (read8(rdram, at.progress + planet * 21) & 0xF) == 0;
+    map_opened = (unlocked(Unlock::LevelSelect) || stranded) && read8(rdram, at.mode) == 0;
     if (!map_opened) {
         return;
     }
