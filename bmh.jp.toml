@@ -72,6 +72,38 @@ func = "jp_ovl_14E7F0_80331D78"
 before_vram = 0x80331DC8
 text = "ctx->r2 = bmh_cheat_gossick_map((uint32_t)ctx->r2); // bmh: cheats"
 
+# Level Select: around the world map's main function, the unlock bits it reads,
+# and its checks (v0) for moving on to the next planet, and to an area.
+[[patches.hook]]
+func = "jp_ovl_14E7F0_80335DE4"
+before_vram = 0x80335DF4
+text = "bmh_cheat_map_start(rdram); // bmh: cheats"
+
+[[patches.hook]]
+func = "jp_ovl_14E7F0_80335DE4"
+before_vram = 0x8033606C
+text = "bmh_cheat_map_end(rdram); // bmh: cheats"
+
+[[patches.hook]]
+func = "jp_ovl_14E7F0_80331D78"
+before_vram = 0x80331DB0
+text = "ctx->r2 = bmh_cheat_map_bits((uint32_t)ctx->r2); // bmh: cheats"
+
+[[patches.hook]]
+func = "jp_ovl_14E7F0_80334BE0"
+before_vram = 0x80334DE8
+text = "ctx->r2 = bmh_cheat_map_move((uint32_t)ctx->r2); // bmh: cheats"
+
+[[patches.hook]]
+func = "jp_ovl_14E7F0_80334FD0"
+before_vram = 0x803352B4
+text = "ctx->r2 = bmh_cheat_map_move((uint32_t)ctx->r2); // bmh: cheats"
+
+[[patches.hook]]
+func = "jp_ovl_14E7F0_80334FD0"
+before_vram = 0x80335360
+text = "ctx->r2 = bmh_cheat_map_move((uint32_t)ctx->r2); // bmh: cheats"
+
 # The options screen: the entries it enables by medals, at 0x80333D38.
 [[patches.hook]]
 func = "jp_ovl_15DE50_80331350"

@@ -6,6 +6,9 @@
 - General tab: English Text (Japanese Version), off by default. The Japanese
   version with the USA version's English text, read from your own USA ROM, so
   both ROMs must be installed. Netplay takes the host's setting.
+- Cheats tab: Level Select, both versions, off by default. Every planet, area
+  and stage is open on the world map, Gossick included. The save file only
+  changes when a stage is cleared.
 - Cheats tab: Keep Stats Between Sessions (USA), off by default. Health,
   max health, bomb and fire power and gems are saved with the file and
   come back when it's loaded, as in the Japanese version. Netplay takes

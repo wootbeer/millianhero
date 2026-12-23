@@ -43,6 +43,15 @@ and leave the game's own behaviour, look and balance alone.
   compare.
 - The Japanese version with the USA version's English text (in progress,
   STATUS.md).
+- Level Select: done, Cheats tab, off by default, both versions. While the
+  world map's overlay runs (func 80335DE4, 14C540 USA / 14E7F0 Japan), stages
+  whose progress byte (0x80134808 USA, 0x801334D8 Japan) is 0, closed, read
+  as 6, open; the bytes go back as it closes, since the game's own flow
+  decides endings, scenes and saves from them. Stages come from the level
+  table (127: none). Checked in both: all six planets reached, planet 5
+  entered, a closed stage cleared (forced, not played) adds only its medal
+  and the next stage to the save. USA netplay with it on for the host only: 0 of 2,247
+  frames differ.
 - Keep stats between sessions in the USA version, as the Japanese version
   does: done, Cheats tab "Keep Stats Between Sessions (USA)", off by
   default. The USA version still calls the Japanese version's stats load

@@ -38,6 +38,7 @@ namespace {
         TreasureHunt,
         AllBombs,
         KeepStats,
+        LevelSelect,
     };
 
     struct Entry {
@@ -94,6 +95,17 @@ namespace {
             std::vector<Entry> ret;
 
             // --- Cheats: the game's unlocks ---------------------------------
+            {
+                Entry e;
+                e.cheat = { "level_select", "Level Select",
+                    "Opens every planet, area and stage on the world map, Gossick included. Turned on or off, it "
+                    "takes effect the next time the map opens."
+                    "<br/><br/>Looking around changes nothing in your save file. A stage you <b>clear</b> this way is "
+                    "saved like any other: its medal, the stage after it, and where the file continues from.",
+                    Tab::Cheats, {} };
+                e.unlock = Unlock::LevelSelect;
+                ret.push_back(e);
+            }
             ret.push_back(unlock("unlock_gossick", "Unlock Gossick",
                 "Opens the hidden planet Gossick on the world map, as if you had all 24 Other-Dimension Bombs "
                 "and the best medal on every planet from Bomber to Garaden. Garaden must be cleared for the map "
@@ -446,8 +458,73 @@ extern "C" uint32_t bmh_cheat_has_bomb(uint32_t has) {
     return unlocked(Unlock::AllBombs) ? 1 : has;
 }
 
+// Level Select: while the world map is up (the overlay's main function,
+// 80335DE4 in both versions), every stage the save has closed reads as open and
+// not cleared, and the map's own checks for moving on to the next planet or
+// area pass. The save's bytes are put back as the map closes, before the game
+// decides from them what to load, show or save.
+namespace {
+    // Each stage's progress, a byte (low half 0: closed, 1 to 5: its medal, 6:
+    // open): 6 planets of 3 areas of 7 stages.
+    constexpr uint32_t kStages = 6 * 3 * 7;
+    constexpr uint8_t kStageOpen = 6;
+    constexpr uint8_t kNoStage = 127; // in the table of each stage's level
+
+    struct MapAddresses {
+        uint32_t progress;
+        uint32_t levels; // two bytes a stage
+        uint32_t mode;   // 0: the main game (others: the Options screen's)
+    };
+    constexpr MapAddresses kMapUs = { 0x80134808, 0x80106DA0, 0x80177630 };
+    constexpr MapAddresses kMapJp = { 0x801334D8, 0x801066C0, 0x8017761C };
+
+    // Only the game thread uses these.
+    bool map_opened = false;
+    bool stage_opened[kStages];
+
+    const MapAddresses& map_addresses() {
+        return bmh::running_version() == bmh::Version::US ? kMapUs : kMapJp;
+    }
+}
+
+extern "C" void bmh_cheat_map_start(uint8_t* rdram) {
+    const MapAddresses& at = map_addresses();
+    map_opened = unlocked(Unlock::LevelSelect) && read8(rdram, at.mode) == 0;
+    if (!map_opened) {
+        return;
+    }
+    for (uint32_t i = 0; i < kStages; i++) {
+        const uint8_t progress = read8(rdram, at.progress + i);
+        stage_opened[i] = (progress & 0xF) == 0 && read8(rdram, at.levels + i * 2) != kNoStage;
+        if (stage_opened[i]) {
+            MEM_B(0, (gpr)(int32_t)(at.progress + i)) = (int8_t)(progress | kStageOpen);
+        }
+    }
+}
+
+extern "C" void bmh_cheat_map_end(uint8_t* rdram) {
+    if (!map_opened) {
+        return;
+    }
+    map_opened = false;
+    const uint32_t progress = map_addresses().progress;
+    for (uint32_t i = 0; i < kStages; i++) {
+        if (stage_opened[i]) {
+            MEM_B(0, (gpr)(int32_t)(progress + i)) = (int8_t)(read8(rdram, progress + i) & 0xF0);
+        }
+    }
+}
+
+extern "C" uint32_t bmh_cheat_map_bits(uint32_t bits) {
+    return bits | (map_opened ? 0x2u : 0u);
+}
+
+extern "C" uint32_t bmh_cheat_map_move(uint32_t open) {
+    return map_opened ? 1 : open;
+}
+
 extern "C" uint32_t bmh_cheat_gossick_map(uint32_t shown) {
-    return unlocked(Unlock::Gossick) ? 1 : shown;
+    return unlocked(Unlock::Gossick) || map_opened ? 1 : shown;
 }
 
 extern "C" void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled) {
