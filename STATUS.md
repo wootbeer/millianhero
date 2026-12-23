@@ -243,8 +243,10 @@ and 0x6B4480 on, in the range the tables don't list (not text by its look;
 probably sound samples, not confirmed). Every string drawer takes its strings
 from the tables above.
 
-Not checked by eye: the clock's place on screen (jp_func_80089DE0), the rest
-of the story, and the ending. Known differences left alone: jp_func_800714B0
+Later scenes sampled with BMH_DEBUG_LEVEL, English mode only: story maps 139,
+154, 156, 162 and 164 and the start of the credits (187) read cleanly, and
+stages 5, 13, 24 and 65 run. Not checked by eye: the clock's place on screen
+(jp_func_80089DE0) and the other story maps. Known differences left alone: jp_func_800714B0
 counts to 0x1F where the USA version counts to 0x2E, jp_func_800842DC and
 jp_func_80084350 use 0x12C where it uses 0xB4, and one screen only the USA
 version has. None is known to be about text.
