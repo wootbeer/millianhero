@@ -222,8 +222,27 @@ globals (the current file, 0x8013355C in Japan, 0x8013488C in the USA);
 none of the data they point to looks like text, and no code points into
 the file loaded to 0x80383000. So the message box's strings are reached
 through a pointer the code is given (a table in a loaded file, or built
-at run time). Next: dump RAM with the file select up in both versions and
-find the message box's string by where its pointer is kept. Still to check: the area select, the
+at run time). With the file select up, RAM holds five tables of pointers to strings
+(16-bit glyph numbers, 0xFFFF ending a line), in the main segment's data,
+each with a USA twin of the same number of entries:
+
+| Japan table | USA table | entries | Japan strings | USA strings |
+|---|---|---|---|---|
+| 0x80102630 | 0x8010289C | 7 | 0x138 bytes | 0x144 bytes |
+| 0x80103A9C | 0x80103CDC | 6 | 0x110 | 0x110 |
+| 0x80104524 | 0x80104A14 | 84 | 0xA44 | 0xCF4 |
+| 0x80106618 | 0x80106CFC | 41 | 0xE78 | 0x106C |
+| 0x8010FA10 | 0x80110D4C | 233 | 0x3110 | 0x3D6C |
+
+(Each table's strings run from its first string up to the table; some
+strings hold more after their first line end, so they're copied as a
+block.) Pointing all 371 Japanese entries at copies of the USA strings,
+put in the runtime's heap (0x81000000 and up), made the file select's
+message box disappear and left the save slots' lines broken: the tables
+are used, but the strings there aren't shown. To try next: whether the
+game refuses a pointer past its 8 MB (the copies would need room below
+0x80800000), and which table the message box and the slots' lines use.
+The code is not kept; the files' swap stays as it was. Still to check: the area select, the
 cutscenes' text, the file select's message box, then a real option on the
 launcher or the General tab, and netplay (both players need the same text,
 or the string pointer differs).
