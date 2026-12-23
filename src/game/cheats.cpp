@@ -11,11 +11,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
 
 #include "recomp.h"
 
+#include "bmh_debug_log.h"
 #include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
 
@@ -35,6 +37,7 @@ namespace {
         GoldenBomber,
         TreasureHunt,
         AllBombs,
+        KeepStats,
     };
 
     struct Entry {
@@ -114,6 +117,18 @@ namespace {
                 "<br/><br/>The GameShark code for this (USA: <b>88057495 00FF</b>, <b>88057496 00FF</b>, "
                 "<b>88057497 00FF</b>) writes them into the first save file for good.",
                 Unlock::AllBombs));
+            {
+                Entry e;
+                e.cheat = { "keep_stats", "Keep Stats Between Sessions (USA)",
+                    "As the Japanese version does: your health, max health, bomb and fire power and gems are "
+                    "saved with your file and are back when you load it, instead of starting again from the "
+                    "first stage's. Lives aren't kept (the Japanese version doesn't either)."
+                    "<br/><br/>USA version only: the Japanese version always does this. A file saved while "
+                    "this was off has nothing to load and starts as usual.",
+                    Tab::Cheats, {} };
+                e.unlock = Unlock::KeepStats;
+                ret.push_back(e);
+            }
 
             // --- Hacks: GameShark codes -------------------------------------
             ret.push_back(toggle_hack("infinite_lives", "Infinite Lives", "Keeps your lives at 9.",
@@ -441,5 +456,57 @@ extern "C" void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled) {
         if (unlocked(modes[i])) {
             MEM_B(1 + i, (gpr)(int32_t)enabled) = 1;
         }
+    }
+}
+
+// Keep Stats Between Sessions (USA): the USA version still calls an empty
+// load (func_80025978) and save (func_8002598C) for the stats where the
+// Japanese version copies them to and from the file in the save buffer
+// (Japan func_80025778 and func_80025814): health, max health, bomb, fire
+// and gems at 0x4C to 0x50 of the file's 0x78 bytes.
+namespace {
+    constexpr uint32_t kUsSaveFiles = 0x80057450;
+    constexpr uint32_t kUsStats[5] = {
+        0x80165244, // health
+        0x80165245, // max health
+        0x8016523F, // bomb power
+        0x80165240, // fire power
+        0x80165241, // gems
+    };
+
+    uint32_t stats_at(int32_t file) {
+        return kUsSaveFiles + (uint32_t)file * 0x78 + 0x4C;
+    }
+}
+
+extern "C" void bmh_cheat_load_stats(uint8_t* rdram, int32_t file) {
+    if (file < 0 || file >= 4 || !unlocked(Unlock::KeepStats) || bmh::running_version() != bmh::Version::US) {
+        return;
+    }
+    uint8_t v[5];
+    for (int i = 0; i < 5; i++) {
+        v[i] = rdram[(stats_at(file) + i - 0x80000000u) ^ 3];
+    }
+    // Only values the game could have saved (a file saved with this off has
+    // zeros): the game's own limits for these bytes (func_80025A1C).
+    const bool sound = v[1] >= 1 && v[1] <= 8 && v[0] >= 1 && v[0] <= v[1] && v[2] < 4 && v[3] < 4 && v[4] < 200;
+    if (!sound) {
+        return;
+    }
+    for (int i = 0; i < 5; i++) {
+        rdram[(kUsStats[i] - 0x80000000u) ^ 3] = v[i];
+    }
+    if (bmh::debug_log_enabled()) {
+        std::fprintf(stderr, "[BMH CHEATS] file %d's stats loaded: health %u/%u, bomb %u, fire %u, gems %u\n",
+            (int)file, v[0], v[1], v[2], v[3], v[4]);
+    }
+}
+
+extern "C" void bmh_cheat_save_stats(uint8_t* rdram, int32_t file) {
+    if (file < 0 || file >= 4 || !unlocked(Unlock::KeepStats) || bmh::running_version() != bmh::Version::US) {
+        return;
+    }
+    for (int i = 0; i < 5; i++) {
+        rdram[(stats_at(file) + i - 0x80000000u) ^ 3] = rdram[(kUsStats[i] - 0x80000000u) ^ 3];
     }
 }

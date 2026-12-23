@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Cheats tab: Keep Stats Between Sessions (USA), off by default. Health,
+  max health, bomb and fire power and gems are saved with the file and
+  come back when it's loaded, as in the Japanese version. Netplay takes
+  the host's setting.
 - The project: the USA and Japanese versions recompiled from their own ROMs
   into one build, with the launcher, settings, texture packs, screen filters
   and bloom, and the Android build.

@@ -46,6 +46,10 @@ uint32_t bmh_cheat_gossick_map(uint32_t shown);
 void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled);
 // The level to load was just chosen (src/game/cheats.cpp: the Test Map).
 void bmh_cheat_level_chosen(uint8_t* rdram, uint32_t level);
+// Keep Stats Between Sessions (USA): the empty stats load and save, given
+// the file number.
+void bmh_cheat_load_stats(uint8_t* rdram, int32_t file);
+void bmh_cheat_save_stats(uint8_t* rdram, int32_t file);
 
 // src/game/coop.cpp: around the player's update in a stage.
 void bmh_coop_before_player(uint8_t* rdram, void* ctx);

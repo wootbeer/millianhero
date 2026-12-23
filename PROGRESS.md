@@ -44,12 +44,13 @@ and leave the game's own behaviour, look and balance alone.
 - The Japanese version with the USA version's English text (in progress,
   STATUS.md).
 - Keep stats between sessions in the USA version, as the Japanese version
-  does (an option, off by default): lives, health, max health, bomb and fire
-  power and gems. The USA version resets them when a file is loaded
-  (func_80088134 and its siblings) and leaves the save's fields for them
-  empty; the Japanese version writes them into the same file layout (0x4B to
-  0x50 of each 0x78-byte file: its save shows 4 and 4 at 0x4C and 0x4D, the
-  starting health). Next: each field from the Japanese version's save code,
-  then the USA version writes them and loads them back. The values travel in
-  the save, so netplay's shared save carries them.
+  does: done, Cheats tab "Keep Stats Between Sessions (USA)", off by
+  default. The USA version still calls the Japanese version's stats load
+  and save (func_80025978, func_8002598C), which it left empty; the hooks
+  give them the Japanese bodies (health, max health, bomb, fire and gems at
+  0x4C to 0x50 of the file; lives aren't saved in either version). Checked:
+  saved after a stage clear, loaded back with the HUD showing them, and a
+  netplay session with the option on the host only stays in sync (1,523
+  frames). The stats resets are at the same places as the Japanese
+  version's; a route through the stage select wasn't compared on screen.
 - The European version, given a ROM.

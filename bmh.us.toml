@@ -195,3 +195,15 @@ text = "ctx->r5 = (gpr)(int32_t)bmh_music_volume(rdram, (uint32_t)ctx->r4, (uint
 func = "us_alSndpSetVol"
 before_vram = 0x80035400
 text = "ctx->r5 = (gpr)(int32_t)bmh_effects_volume((uint32_t)ctx->r5); // bmh: sound volumes"
+
+# Keep Stats Between Sessions: the stats load and save the USA version left
+# empty (the Japanese version's func_80025778 and func_80025814).
+[[patches.hook]]
+func = "us_func_80025978"
+before_vram = 0x80025978
+text = "bmh_cheat_load_stats(rdram, (int32_t)ctx->r4); // bmh: cheats"
+
+[[patches.hook]]
+func = "us_func_8002598C"
+before_vram = 0x8002598C
+text = "bmh_cheat_save_stats(rdram, (int32_t)ctx->r4); // bmh: cheats"
