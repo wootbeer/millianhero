@@ -81,11 +81,12 @@ namespace {
 
     struct File { uint32_t rom, size; };
     // A Japanese file (by its ROM offset) and the USA version's in its place.
-    // The font is loaded by the code itself; the rest come from the sprite
-    // data, below, as it's loaded.
+    // The font and the pause menu are loaded by the code itself; the rest
+    // come from the sprite data, below, as it's loaded.
     struct Swap { uint32_t jp_size; File us; };
     std::map<uint32_t, Swap> swaps = {
         { 0x64D4A0, { 0x3D50, { 0x64C3C0, 0x28A0 } } }, // the font, before each scene
+        { 0x6511F0, { 0x3E20, { 0x64EC60, 0x3F20 } } }, // the pause menu, before each stage
     };
 
     // The menus' sprite data: what each sprite is made of, and for each
@@ -211,6 +212,54 @@ namespace {
         }
     }
 
+    // --- The sound test ----------------------------------------------------
+
+    // Its names are strings in the options' overlay: the songs', then the
+    // sound effects'. The Japanese version lists 11 of the USA version's 32
+    // songs, so each takes the name of the USA entry with the same song
+    // number, and keeps its own place in the list as the number shown. The
+    // sound effects are the same.
+    constexpr File kJpOptions = { 0x15DE50, 0x3D30 }, kUsOptions = { 0x15C0D0, 0x4490 };
+    constexpr uint32_t kOptionsRam = 0x80330000;
+    constexpr uint32_t kJpNames = 0x3A7C, kUsNames = 0x416C, kUsNamesFirst = 0x2E44;
+    constexpr uint32_t kJpSongIds = 0x3D24, kUsSongIds = 0x4468;
+    constexpr uint32_t kJpSongs = 11, kUsSongs = 32, kEffects = 127;
+    uint32_t names_copy = 0;
+
+    void copy_sound_names(uint8_t* rdram, const std::vector<uint8_t>& us) {
+        if (names_copy == 0) {
+            names_copy = copy_rom_to_heap(rdram, us, kUsOptions.rom + kUsNamesFirst, kUsNames - kUsNamesFirst);
+        }
+    }
+
+    void replace_sound_names(uint8_t* rdram, const std::vector<uint8_t>& us) {
+        if (names_copy == 0) {
+            return;
+        }
+        auto us_name = [&](uint32_t i) {
+            return names_copy + rom_word(us, kUsOptions.rom + kUsNames + 4 * i) - (kOptionsRam + kUsNamesFirst);
+        };
+        const uint32_t table = kOptionsRam + kJpNames;
+        for (uint32_t i = 0; i < kJpSongs; i++) {
+            const uint8_t song = rdram[((kOptionsRam + kJpSongIds + i) - 0x80000000u) ^ 3];
+            for (uint32_t k = 0; k < kUsSongs; k++) {
+                if (us[kUsOptions.rom + kUsSongIds + k] == song) {
+                    // The number's two digits: the USA string's first two
+                    // letters, the Japanese one's second and third.
+                    const uint32_t from = read32(rdram, table + 4 * i) + 2, to = us_name(k);
+                    for (uint32_t b = 0; b < 4; b++) {
+                        rdram[((to + b) - 0x80000000u) ^ 3] = rdram[((from + b) - 0x80000000u) ^ 3];
+                    }
+                    write32(rdram, table + 4 * i, to);
+                    break;
+                }
+            }
+        }
+        for (uint32_t i = 0; i < kEffects; i++) {
+            write32(rdram, table + 4 * (kJpSongs + i), us_name(kUsSongs + i));
+        }
+    }
+
     // Decided as the game starts, and kept while it runs: what's on screen
     // and in memory can't change halfway. Only the game's thread uses it.
     bool on = false;
@@ -272,6 +321,11 @@ void bmh::english_text::segment_loaded(uint8_t* rdram, uint32_t rom, uint32_t ra
     if (rom == kJpGameRom) {
         replace_tables(rdram, us);
         copy_messages(rdram, us);
+        copy_sound_names(rdram, us);
+        return;
+    }
+    if (rom == kJpOptions.rom && size == kJpOptions.size && ram == kOptionsRam) {
+        replace_sound_names(rdram, us);
         return;
     }
     if (rom == kJpSprites.rom && size == kJpSprites.size && ram == kSpritesRam) {
@@ -279,13 +333,25 @@ void bmh::english_text::segment_loaded(uint8_t* rdram, uint32_t rom, uint32_t ra
         return;
     }
     const auto s = swaps.find(rom);
-    if (s == swaps.end() || s->second.jp_size != size || us.size() < (size_t)s->second.us.rom + s->second.us.size) {
+    if (s == swaps.end() || (size != s->second.jp_size && size != s->second.us.size) || us.size() < (size_t)s->second.us.rom + s->second.us.size) {
         return;
     }
     copy_rom(rdram, us, s->second.us.rom, ram, s->second.us.size);
     if (bmh::debug_log_enabled()) {
         std::fprintf(stderr, "[BMH TEXT] ROM 0x%06X at 0x%08X: the USA version's 0x%06X instead\n", rom, ram, s->second.us.rom);
     }
+}
+
+extern "C" uint32_t bmh_english_file_end(uint32_t start, uint32_t end) {
+    // The game takes memory for a file by its size before loading it, so for
+    // one that's replaced it must be the USA file's.
+    if (on) {
+        const auto s = swaps.find(start);
+        if (s != swaps.end() && s->second.jp_size == end - start) {
+            return start + s->second.us.size;
+        }
+    }
+    return end;
 }
 
 extern "C" void bmh_english_message(uint8_t* rdram, int32_t message, uint64_t* x, uint64_t* table) {

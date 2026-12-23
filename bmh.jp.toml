@@ -517,3 +517,13 @@ text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, -2); } // bmh: Engl
 func = "jp_func_80089BB8"
 before_vram = 0x80089C30
 text = "ctx->r12 = (gpr)(int32_t)bmh_english_line_time((int32_t)ctx->r8, (int32_t)ctx->r12); // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8001E868"
+before_vram = 0x8001E868
+text = "ctx->r6 = (gpr)(int32_t)bmh_english_file_end((uint32_t)ctx->r5, (uint32_t)ctx->r6); // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8001E78C"
+before_vram = 0x8001E78C
+text = "ctx->r6 = (gpr)(int32_t)bmh_english_file_end((uint32_t)ctx->r5, (uint32_t)ctx->r6); // bmh: English text"

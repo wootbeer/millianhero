@@ -37,6 +37,8 @@ int bmh_english_text(void);
 void bmh_english_letter(uint64_t* s, uint64_t* t);
 // How long a line of the story shows (its number, and the Japanese time).
 int32_t bmh_english_line_time(int32_t line, int32_t jp_time);
+// Where a file the game is about to load ends in the ROM.
+uint32_t bmh_english_file_end(uint32_t start, uint32_t end);
 
 // src/game/cheats.cpp: the Cheats and Hacks tabs' hooks into the game's own
 // checks (bmh.<version>.toml, "Cheats").

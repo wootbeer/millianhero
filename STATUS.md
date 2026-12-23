@@ -180,7 +180,7 @@ The General tab's English Text (Japanese Version), off by default; read as the
 game starts. Works in every scene checked so far. While the Japanese version
 runs, src/game/english_text.cpp
 reads the USA ROM installed beside it (both ROMs are needed) and replaces what
-holds the text. There are five kinds:
+holds the text. There are seven kinds:
 
 - **Pictures** (title, menus' labels, save slots, planet names). The menus'
   sprite data (Japan ROM 0x149EC0, USA 0x147BB0, both loaded to 0x80320000)
@@ -189,7 +189,11 @@ holds the text. There are five kinds:
   pieces only the USA version has (0x1484-0x1508 and 0x60 bytes in all), so
   the USA values go into the Japanese layout with their pointers moved. The
   files' addresses stay Japanese, and each file is replaced as it's loaded:
-  the pairs come from the same data. 68 files, 25 of them different.
+  the pairs come from the same data. 68 files, 25 of them different. Some of
+  the USA files are larger, so the game is told the USA file's end before it
+  takes memory for one (bmh_english_file_end).
+- **The pause menu's pictures** (Japan 0x6511F0, USA 0x64EC60), loaded before
+  each stage; the same size and layout once decoded.
 - **The font** (Japan 0x64D4A0, USA 0x64C3C0), loaded before each scene.
 - **String tables** in the main segment: tables of pointers to strings of
   16-bit glyph numbers. The Japanese pointers go to copies of the USA
@@ -211,6 +215,10 @@ holds the text. There are five kinds:
   each menu's overlay, -1 ending each, drawn by number by jp_func_80063D38
   (USA us_func_80063C58) at an x given by the code. Its table and x become
   the USA version's. jp_func_80063CC8 draws the arrow beside a yes/no.
+- **The sound test's names**, in the options' overlay (Japan 0x80333A7C, USA
+  0x8033416C): songs, then 127 sound effects. The Japanese version lists 11
+  of the USA version's 32 songs, matched by song number (0x80333D24,
+  0x80334468), and keeps its own numbering.
 - **Letter sizes.** The USA font's letters are 8 wide, 32 to a row; the
   Japanese font's are 16 wide, 16 to a row. The versions' text code differs
   only in the numbers that follow from that. Every function of the main
@@ -224,9 +232,19 @@ its message box and save slots, the options page, the score screen, the area
 select, the start of a stage, and the first part of a new game's opening (the
 lines, and when they come and go). Plain Japanese is unchanged.
 
-Not checked: the copy question (the clear one is fine), the clock's place on
-screen (jp_func_80089DE0), a planet's score list, the sound test, the rest of
-the story, and the ending. Known differences left alone: jp_func_800714B0
+Also the copy and clear questions, a planet's score list, the sound test and
+the pause menu.
+
+Is anything left in Japanese? The two ROMs' file tables line up entry for
+entry (about 700 files): the only ones that differ are the menus', all
+replaced. Outside the tables, what differs is the font and the pause menu
+(replaced), a small part at 0x652490-0x655010 inside the pause menu's file,
+and 0x6B4480 on, in the range the tables don't list (not text by its look;
+probably sound samples, not confirmed). Every string drawer takes its strings
+from the tables above.
+
+Not checked by eye: the clock's place on screen (jp_func_80089DE0), the rest
+of the story, and the ending. Known differences left alone: jp_func_800714B0
 counts to 0x1F where the USA version counts to 0x2E, jp_func_800842DC and
 jp_func_80084350 use 0x12C where it uses 0xB4, and one screen only the USA
 version has. None is known to be about text.
