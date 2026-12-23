@@ -236,13 +236,15 @@ each with a USA twin of the same number of entries:
 
 (Each table's strings run from its first string up to the table; some
 strings hold more after their first line end, so they're copied as a
-block.) Pointing all 371 Japanese entries at copies of the USA strings,
-put in the runtime's heap (0x81000000 and up), made the file select's
-message box disappear and left the save slots' lines broken: the tables
-are used, but the strings there aren't shown. To try next: whether the
-game refuses a pointer past its 8 MB (the copies would need room below
-0x80800000), and which table the message box and the slots' lines use.
-The code is not kept; the files' swap stays as it was. Still to check: the area select, the
+block.) Pointing all 371 Japanese entries at copies of the USA strings (in
+the runtime's heap, 0x81000000 and up, which the game reads fine: the
+Japanese strings moved there still show) changes nothing on the file
+select: its message box stays broken. The box only shows while a file is
+highlighted, about a second on the test route; holding there (only the
+first press on the file select) shows it, and its text changes as it
+goes, so it looks built at run time rather than taken from these tables.
+Where these tables' strings are drawn is still to find; the code is not
+kept until that's known. Still to check: the area select, the
 cutscenes' text, the file select's message box, then a real option on the
 launcher or the General tab, and netplay (both players need the same text,
 or the string pointer differs).
