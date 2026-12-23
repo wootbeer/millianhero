@@ -93,7 +93,7 @@ bool bmh::http::get(const std::string& url, std::string& body, int timeout_secon
 
 #elif defined(__ANDROID__)
 
-// Android has no curl program: Bomberman Hero RecompiledActivity.httpGet (Java's HttpURLConnection) fetches it,
+// Android has no curl program: BMHActivity.httpGet (Java's HttpURLConnection) fetches it,
 // answering the body, a line break and the status, as the curl below is asked to, or null.
 bool bmh::http::get(const std::string& url, std::string& body, int timeout_seconds) {
     body.clear();

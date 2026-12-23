@@ -45,6 +45,7 @@ namespace {
     std::atomic<float> stick_y{ 0.0f };
 
     // Settings, from the Touch tab; Java lays the buttons out again when they change.
+    std::atomic<bool> setting_chat_button{ true };
     std::atomic<bmh::android::TouchButtons> setting_buttons{ bmh::android::TouchButtons::Auto };
     std::atomic<double> setting_size{ 100.0 };
     std::atomic<double> setting_opacity{ 30.0 };
@@ -161,6 +162,14 @@ void bmh::android::set_touch_size(double percent) {
 void bmh::android::set_touch_opacity(double percent) {
     setting_opacity.store(percent);
     settings_changed.store(true);
+}
+
+void bmh::android::set_chat_button(bool shown) {
+    setting_chat_button = shown;
+}
+
+bool bmh::android::chat_button() {
+    return setting_chat_button.load();
 }
 
 void bmh::android::add_touch_input(uint16_t* buttons, float* x, float* y) {

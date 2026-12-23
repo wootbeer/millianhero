@@ -6,6 +6,17 @@
 - General tab: English Text (Japanese Version), off by default. The Japanese
   version with the USA version's English text, read from your own USA ROM, so
   both ROMs must be installed. Netplay takes the host's setting.
+- Android: netplay, with PCs and other phones. It had no internet access, and
+  no keyboard for the join code. A CHAT button at the top of the screen opens
+  the chat (Touch tab, Chat Button). Not tried on a device yet.
+- Android: the game waits while it's in the background (not in netplay),
+  buttons held as the window loses focus are let go, scroll bars are wide
+  enough for a finger, compiled graphics are kept between starts, and Share
+  log says how the last runs ended.
+- A message when the graphics driver stops responding, instead of a crash.
+- A double click on a slider puts it back to its default.
+- The menus shrink to fit narrow screens: at 4:3 the settings' tabs ran
+  together and the close button was cut off.
 - Cheats tab: Level Select, both versions, off by default. Every planet, area
   and stage is open on the world map, Gossick included. The save file only
   changes when a stage is cleared.

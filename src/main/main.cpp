@@ -40,6 +40,7 @@
 
 #include "recompui/recompui.h"
 #include "recompui/program_config.h"
+#include "plume/plume_render_interface.h"
 #include "recompui/renderer.h"
 #include "recompui/config.h"
 #include "bmh_debug_log.h"
@@ -93,6 +94,46 @@ template <typename... Ts>
     fprintf(stderr, "%s\n", buf);
     ultramodern::error_handling::message_box(buf);
     ultramodern::error_handling::quick_exit(__FILE__, __LINE__, __FUNCTION__);
+}
+
+// The graphics device lost (lib-patches/plume/0012): the driver reset or the
+// GPU went away. Nothing can be drawn any more, and carrying on only crashes
+// at the next thing the renderer makes, so say what happened and close.
+static const char* device_lost_reason(uint32_t code) {
+    switch (code) {
+        case 0x887A0005: return "device removed";
+        case 0x887A0006: return "the GPU stopped responding (hung)";
+        case 0x887A0007: return "the driver reset the GPU";
+        case 0x887A0020: return "a driver internal error";
+        case 0x887A0001: return "an invalid call";
+        case 0xFFFFFFFC: return "device lost";
+        default: return "unknown";
+    }
+}
+
+static void on_graphics_device_lost(const char* api, uint32_t code, uint32_t reason) {
+    // Vulkan has no reason to give (0): left out then.
+    char details[160];
+    if (reason != 0) {
+        std::snprintf(details, sizeof(details), "%s error 0x%08X: %s; reason 0x%08X: %s",
+            api, code, device_lost_reason(code), reason, device_lost_reason(reason));
+    }
+    else {
+        std::snprintf(details, sizeof(details), "%s error 0x%08X: %s", api, code, device_lost_reason(code));
+    }
+    char buf[1024];
+    std::snprintf(buf, sizeof(buf),
+        // Broken by hand: SDL's message box on Linux doesn't wrap its lines.
+        "The graphics driver stopped responding, so the game has to close.\n\n"
+        "Try updating your graphics driver.\n"
+#if defined(_WIN32)
+        "On a laptop with two GPUs, set the game to run on the faster one\n"
+        "(Settings > System > Display > Graphics).\n"
+        "You can also try the other Graphics API in the game's Graphics settings.\n"
+#endif
+        "\n"
+        "(%s)", details);
+    exit_error("%s", buf);
 }
 
 // --- RSP microcode dispatch -------------------------------------------
@@ -511,6 +552,12 @@ static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out,
     if (bmh::netplay::active()) {
         return get_netplay_input(player_index, buttons_out, x_out, y_out);
     }
+#if defined(__ANDROID__)
+    // In the background the game waits here (not in netplay: the other player goes on).
+    if (player_index == 0) {
+        bmh::android::wait_while_in_background();
+    }
+#endif
     if (player_index == 0) {
         bmh::second_player::update();
     }
@@ -749,6 +796,7 @@ int main(int argc, char** argv) {
     recompui::config::create_mods_tab();
     bmh::online_menu::create_netplay_tab(); // shown in a session
     recompui::config::finalize();
+    plume::deviceLostCallback = on_graphics_device_lost;
     bmh::chat::update_profiles(recomp::get_config_path());
     // Settings from the command line, --rom and --game's short names (src/main/command_line.cpp).
     std::vector<std::string> runtime_args = bmh::command_line::process(argc, argv);

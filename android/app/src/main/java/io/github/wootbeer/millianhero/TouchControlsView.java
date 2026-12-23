@@ -93,6 +93,13 @@ public class TouchControlsView extends SurfaceView implements SurfaceHolder.Call
         redraw();
     }
 
+    /** The window lost focus: whatever is held now never gets its release here. */
+    void releaseForFocusLoss() {
+        tracking = false;
+        nativeReleaseAll();
+        redraw();
+    }
+
     private void relayout() {
         if (getWidth() <= 0 || getHeight() <= 0) {
             return;

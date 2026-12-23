@@ -1,7 +1,10 @@
 #include "bmh_android.h"
 
+#include <atomic>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <thread>
 
 #include <android/log.h>
@@ -165,7 +168,61 @@ namespace {
     }
 }
 
+namespace {
+    // In the background: set by SDL's app events (from the activity's onStop and onStart).
+    std::mutex background_mutex;
+    std::condition_variable background_changed;
+    bool in_background = false;                 // under background_mutex
+    std::atomic<bool> background_hint{ false }; // the same, read without the lock
+
+    void set_background(bool background) {
+        {
+            std::lock_guard lock{ background_mutex };
+            if (in_background == background) {
+                return;
+            }
+            in_background = background;
+            background_hint = background;
+        }
+        fprintf(stderr, "[BMH] app %s\n", background ? "in the background: the game waits" : "back in front");
+        background_changed.notify_all();
+    }
+
+    int watch_background(void*, SDL_Event* event) {
+        switch (event->type) {
+            case SDL_APP_DIDENTERBACKGROUND:
+                set_background(true);
+                break;
+            case SDL_APP_WILLENTERFOREGROUND:
+            case SDL_APP_DIDENTERFOREGROUND:
+            case SDL_KEYDOWN:
+            case SDL_FINGERDOWN:
+            case SDL_CONTROLLERBUTTONDOWN:
+                set_background(false);
+                break;
+            case SDL_WINDOWEVENT:
+                if (event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                    set_background(false);
+                }
+                break;
+            default:
+                break;
+        }
+        return 1;
+    }
+}
+
+void bmh::android::wait_while_in_background() {
+    if (!background_hint.load()) {
+        return; // each controller read: no lock in the usual case
+    }
+    std::unique_lock lock{ background_mutex };
+    // Woken when it's back in front (or the screen is touched, a key pressed).
+    background_changed.wait(lock, [] { return !in_background; });
+}
+
 void bmh::android::startup() {
+    SDL_AddEventWatch(watch_background, nullptr);
     const char* internal_path = SDL_AndroidGetInternalStoragePath();
     forward_output(internal_path != nullptr ? std::string(internal_path) + "/log.txt" : std::string());
     SDL_AddEventWatch(log_input_devices, nullptr);

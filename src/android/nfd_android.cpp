@@ -179,3 +179,16 @@ void NFD_PathSet_FreeEnum(nfdpathsetenum_t* e) {
 }
 nfdresult_t NFD_PathSet_EnumNextN(nfdpathsetenum_t* e, nfdnchar_t** out_path) { return enum_next(e, out_path); }
 nfdresult_t NFD_PathSet_EnumNextU8(nfdpathsetenum_t* e, nfdu8char_t** out_path) { return enum_next(e, out_path); }
+
+// A line for the log (log.txt), from the activity.
+extern "C" JNIEXPORT void JNICALL Java_io_github_wootbeer_millianhero_BMHActivity_nativeLogLine(
+    JNIEnv* env, jclass, jstring line) {
+    if (line == nullptr) {
+        return;
+    }
+    const char* chars = env->GetStringUTFChars(line, nullptr);
+    if (chars != nullptr) {
+        std::fprintf(stderr, "%s\n", chars);
+        env->ReleaseStringUTFChars(line, chars);
+    }
+}

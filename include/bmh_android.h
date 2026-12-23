@@ -25,6 +25,12 @@ namespace bmh::android {
     void set_touch_buttons(TouchButtons buttons);
     void set_touch_size(double percent);   // 90-180
     void set_touch_opacity(double percent); // 30-100
+    void set_chat_button(bool shown);
+    // The Touch tab's Chat Button: whether netplay's CHAT button shows (ChatButtonView).
+    bool chat_button();
+
+    // While the app is in the background: returns once it's back in front.
+    void wait_while_in_background();
 }
 #endif
 

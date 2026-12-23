@@ -1,7 +1,9 @@
 # Android port: plan
 
-Status: the Android build is set up but hasn't been built or run on a device yet for this
-game. Next: the owner builds it from the Android checkout and runs it (step 1 below).
+Status: the native code builds and links (NDK r28c, arm64-v8a, with CMake alone) and the Java
+code compiles against API 35; every native method has its Java side and the other way round. The
+APK hasn't been built with Gradle, and nothing has run on a device yet. Next: the owner builds it
+from the Android checkout and runs it (step 1 below).
 
 ## Decisions
 
@@ -42,7 +44,8 @@ FreeType 2.13.3 built from source (SHA-256 pinned). App id `io.github.wootbeer.m
    and Bomberman smoothness), 4:3 vs Expand, Resolution, MSAA, Screen Filter, Bloom, the
    first time effects appear (shader descriptions kept from run 2 on), background and back.
 3. Touch controls on a phone (below).
-4. Pause emulation while the app is in the background.
+4. Check the pause in the background (not in netplay) and netplay: the join code's keyboard,
+   the CHAT button (`ChatButtonView`, right of START) and the chat above the keyboard.
 5. Release: signing (keystore.properties), versionCode/versionName following the PC release.
 
 ## Touch controls

@@ -41,6 +41,14 @@ namespace bmh::chat {
     void update_android_profiles(const std::filesystem::path& config_dir);
 #endif
 
+#if defined(__ANDROID__)
+    // The Chat button on the touch screen (ChatButtonView.java): 0 no chat
+    // here now, 1 it can open, 2 it's open. Any thread.
+    int touch_state();
+    // The Chat button: opens the line, with the on-screen keyboard.
+    void open_by_touch();
+#endif
+
     // A player's message, from netplay (any thread). `port` 0 is player 1.
     void add_line(int port, std::string_view text);
     // Each controller sweep (src/main/netplay.cpp): the box as it is now.

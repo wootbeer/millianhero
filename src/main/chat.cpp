@@ -30,6 +30,7 @@
 #include "recompui/recompui.h"
 #include "elements/ui_container.h"
 #include "elements/ui_label.h"
+#include "bmh_android.h"
 #include "bmh_chat.h"
 #include "bmh_config.h"
 #include "bmh_netplay.h"
@@ -479,6 +480,47 @@ bool bmh::chat::handle_event(const SDL_Event& event) {
     }
 }
 
+
+#if defined(__ANDROID__)
+int bmh::chat::touch_state() {
+    // Polled 4 times a second: out of netplay, nothing to take a lock for.
+    if (!bmh::netplay::active()) {
+        return 0;
+    }
+    const bool ui_busy = ui_busy_seen.load(); // the UI thread: not the UI's lock
+    std::lock_guard lock{ chat_mutex };
+    if (open) {
+        return 2;
+    }
+    return allowed.load() != 0 && !ui_busy && bmh::android::chat_button() ? 1 : 0;
+}
+
+void bmh::chat::open_by_touch() {
+    const bool ui_busy = ui_busy_seen.load(); // the UI thread: not the UI's lock
+    std::lock_guard lock{ chat_mutex };
+    if (!open && bmh::netplay::active() && allowed.load() != 0 && !ui_busy) {
+        open_chat(SDL_SCANCODE_UNKNOWN, false);
+    }
+}
+
+// From ChatButtonView (the UI thread).
+#include <jni.h>
+extern "C" JNIEXPORT jint JNICALL Java_io_github_wootbeer_millianhero_ChatButtonView_nativeChatState(JNIEnv*, jclass) {
+    return bmh::chat::touch_state();
+}
+extern "C" JNIEXPORT void JNICALL Java_io_github_wootbeer_millianhero_ChatButtonView_nativeOpenChat(JNIEnv*, jclass) {
+    bmh::chat::open_by_touch();
+}
+// From BMHActivity: the on-screen keyboard was put away (Back, a swipe)
+// with the chat open, so the chat closes, what was typed with it.
+extern "C" JNIEXPORT void JNICALL Java_io_github_wootbeer_millianhero_BMHActivity_nativeKeyboardClosed(JNIEnv*, jclass) {
+    std::lock_guard lock{ chat_mutex };
+    if (open) {
+        draft.clear();
+        close_chat();
+    }
+}
+#endif
 
 void bmh::chat::set_allowed(Where where) {
     allowed.store(static_cast<int>(where));

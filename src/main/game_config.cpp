@@ -107,5 +107,16 @@ void bmh::config::add_touch_options(recomp::config::Config& touch) {
     touch.add_option_change_callback("touch_opacity", [](recomp::config::ConfigValueVariant value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
         bmh::android::set_touch_opacity(std::get<double>(value));
     });
+
+    touch.add_bool_option(
+        "touch_chat_button",
+        "Chat Button",
+        "The CHAT button in netplay, at the top of the screen. A controller's Chat button (Controls tab) opens the chat "
+        "either way.",
+        true
+    );
+    touch.add_option_change_callback("touch_chat_button", [](recomp::config::ConfigValueVariant value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+        bmh::android::set_chat_button(std::get<bool>(value));
+    });
 }
 #endif
