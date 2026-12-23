@@ -314,3 +314,13 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   (src/main/main.cpp). Display scaling needs a check on Windows.
 - Android: android/PLAN.md. Render to RAM off, as older Adreno drivers get, was compared on
   desktop with it on: title, file menu, two stages, stage select and pause draw the same.
+
+## Long sessions
+
+- The intro and demos looping for 25 minutes, both versions: no crash; memory settles at about
+  468 MB within two minutes and grows 1 MB in the 23 after that; threads and open files don't grow.
+- Netplay for nine minutes on one PC (USA), random sticks and buttons from both players, through
+  scenes, the stage select, the title and map 66: 0 of 6,331 frames differ. Little of it was in
+  stages.
+- The netplay server's checks: `node tools/matchmaker/test.mjs`. It found that IPv6 players shared
+  one limit on new public games; fixed in worker.js, which still has to be deployed.
