@@ -111,6 +111,12 @@ namespace {
     // The game the Netplay screen is for: the first loaded ROM's, or the one
     // --game or --rom picked.
     std::u8string netplay_game_id() {
+        const std::string& picked = bmh::command_line::netplay_start().game;
+        for (const recomp::GameEntry& game : supported_games) {
+            if (std::string(game.game_id.begin(), game.game_id.end()) == picked) {
+                return game.game_id;
+            }
+        }
         for (const recomp::GameEntry& game : supported_games) {
             if (recomp::is_rom_valid(game.game_id)) {
                 return game.game_id;

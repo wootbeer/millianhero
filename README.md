@@ -75,7 +75,7 @@ No release yet. Once there is one, it'll be on the
 | `--rom <file>` | Load that ROM, as **Load ROM** does, and start it. |
 | `--set <tab.setting=value>` | Change a setting and save it, as the menu does. Repeat for more. The tab can be left out when only one tab has the setting. |
 | `--fullscreen`, `--windowed` | The window mode. |
-| `--netplay` | Open the Netplay screen once the launcher is up. |
+| `--netplay` | Open the Netplay screen once the launcher is up. With `--game us` or `--game jp`, for that version (`--host` and `--join` too). |
 | `--host` | Host a netplay game at once. |
 | `--join <code>` | Join a netplay game by its join code (or `address:port`). |
 | `--list-settings` | List every setting, its values and its current value. |

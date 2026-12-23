@@ -241,7 +241,8 @@ namespace {
             "                           more. The tab can be left out when only one tab has the\n"
             "                           setting. Example: --set graphics.wm_option=fullscreen\n"
             "  --fullscreen, --windowed The Graphics tab's window mode.\n"
-            "  --netplay                Open the Netplay screen once the launcher is up.\n"
+            "  --netplay                Open the Netplay screen once the launcher is up (with\n"
+            "                           --game, for that version; also --host and --join).\n"
             "  --host                   Host a netplay game at once.\n"
             "  --join <code|address>    Join a netplay game (a join code, or address:port).\n"
             "  --list-settings          List every setting, its values and its current value.\n"
@@ -403,7 +404,11 @@ std::vector<std::string> bmh::command_line::process(int argc, char** argv) {
     for (Config* config : changed) {
         config->save_config();
     }
-    if (!game.empty()) {
+    if (netplay.open) {
+        // The Netplay screen starts the game, so --game only says which.
+        netplay.game = game;
+    }
+    else if (!game.empty()) {
         passed.push_back("--game");
         passed.push_back(game);
     }

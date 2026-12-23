@@ -17,6 +17,7 @@ namespace bmh::command_line {
         bool open = false;
         bool host = false;
         std::string join; // a join code or address:port
+        std::string game; // --game's or --rom's ID, empty for the first loaded one
     };
     const NetplayStart& netplay_start();
 }
