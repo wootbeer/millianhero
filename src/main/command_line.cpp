@@ -276,6 +276,16 @@ namespace {
         const std::string n = lower(name);
         if (n == "us" || n == "usa" || n == "en" || n == "english") return "bmh.n64.us.1.0";
         if (n == "jp" || n == "japan" || n == "japanese" || n == "jpn") return "bmh.n64.jp.1.0";
+        if (n == "bmh") {
+            // Whichever version's ROM is loaded, the USA one first.
+            for (const recomp::GameEntry& entry : supported_games) {
+                std::error_code ec;
+                if (std::filesystem::exists(recomp::get_config_path() / (entry.game_id + u8".z64"), ec)) {
+                    return std::string(entry.game_id.begin(), entry.game_id.end());
+                }
+            }
+            return "bmh.n64.us.1.0";
+        }
         return name;
     }
 

@@ -95,7 +95,8 @@ cmake --build build --target BombermanHeroRecompiled
 
 The game finds `assets/` in the working folder, next to the exe, or one folder
 up (so `build/BombermanHeroRecompiled` also starts on its own, e.g. by
-double-clicking). `--game us` or `--game jp` skips the launcher.
+double-clicking). `--game us` or `--game jp` skips the launcher
+(`--game bmh`: whichever is loaded).
 
 ## Package a release
 
