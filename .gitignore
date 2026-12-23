@@ -43,6 +43,7 @@ bld/
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
+!lib/lsfg/dxbc/util/log/
 out/
 .vs/
 vcpkg_installed/

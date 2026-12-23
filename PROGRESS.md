@@ -34,6 +34,8 @@ and leave the game's own behaviour, look and balance alone.
 - **Music and sound effect volumes** on the Sound tab
   (src/main/sound_volumes.cpp), each player's own in netplay: the audio
   heap and the audio thread's stack are left out of the sync check.
+- **The Japanese version with the USA version's English text**: General tab,
+  off by default. Every story map's text read by eye (STATUS.md).
 
 ## Next
 
@@ -47,8 +49,6 @@ and leave the game's own behaviour, look and balance alone.
   Still to do: the N64's own slowdown in heavy scenes isn't reproduced, and
   bomb fuses and other timers would need measuring on real hardware to
   compare.
-- The Japanese version with the USA version's English text (in progress,
-  STATUS.md).
 - Level Select: done, Cheats tab, off by default, both versions. While the
   world map's overlay runs (func 80335DE4, 14C540 USA / 14E7F0 Japan), stages
   whose progress byte (0x80134808 USA, 0x801334D8 Japan) is 0, closed, read
