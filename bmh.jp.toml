@@ -190,10 +190,330 @@ func = "jp_alSndpSetVol"
 before_vram = 0x80035250
 text = "ctx->r5 = (gpr)(int32_t)bmh_effects_volume((uint32_t)ctx->r5); // bmh: sound volumes"
 
-# --- English text --------------------------------------------------------------------
-# The Japanese version with the USA version's English text: the intro's
-# string, as it's drawn (src/game/english_text.cpp). Japanese version only.
+# English text: the menus' messages (by number, at an x of their own) and
+# the arrow beside their yes/no, as they're drawn
+# (src/game/english_text.cpp). Japanese version only.
+[[patches.hook]]
+func = "jp_func_80063D38"
+before_vram = 0x80063D38
+text = "bmh_english_message(rdram, (int32_t)ctx->r4, &ctx->r5, &ctx->r7); // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80063CC8"
+before_vram = 0x80063CC8
+text = "bmh_english_cursor(&ctx->r4, &ctx->r5); // bmh: English text"
+
+# English text: letter sizes and steps. The two versions' text drawing differs
+# only in numbers: the USA font's letters are 8 wide, 32 to a row, where the
+# Japanese font's are 16 wide, 16 to a row. Each hook corrects one number
+# right after the game's code sets it (STATUS.md has the list's origin).
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005BE10
+text = "bmh_english_letter(&ctx->r6, &ctx->r7); // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005BE94
+text = "if (bmh_english_text()) { ctx->r15 = ADD32(ctx->r15, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005BF38
+text = "if (bmh_english_text()) { ctx->r10 = ADD32(ctx->r10, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005BF44
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005BFB4
+text = "if (bmh_english_text()) { ctx->r8 = ADD32(ctx->r8, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005C028
+text = "if (bmh_english_text()) { ctx->r25 = ADD32(ctx->r25, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005C030
+text = "if (bmh_english_text()) { ctx->r11 = ADD32(ctx->r11, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8005BE10"
+before_vram = 0x8005C09C
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x8006397C
+text = "bmh_english_letter(&ctx->r6, &ctx->r7); // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x80063A00
+text = "if (bmh_english_text()) { ctx->r15 = ADD32(ctx->r15, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x80063AA4
+text = "if (bmh_english_text()) { ctx->r10 = ADD32(ctx->r10, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x80063AB0
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x80063B20
+text = "if (bmh_english_text()) { ctx->r8 = ADD32(ctx->r8, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x80063B94
+text = "if (bmh_english_text()) { ctx->r25 = ADD32(ctx->r25, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x80063B9C
+text = "if (bmh_english_text()) { ctx->r11 = ADD32(ctx->r11, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8006397C"
+before_vram = 0x80063C08
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x8007704C
+text = "bmh_english_letter(&ctx->r6, &ctx->r7); // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x800770D0
+text = "if (bmh_english_text()) { ctx->r15 = ADD32(ctx->r15, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x80077174
+text = "if (bmh_english_text()) { ctx->r10 = ADD32(ctx->r10, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x80077180
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x800771F0
+text = "if (bmh_english_text()) { ctx->r8 = ADD32(ctx->r8, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x80077264
+text = "if (bmh_english_text()) { ctx->r25 = ADD32(ctx->r25, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x8007726C
+text = "if (bmh_english_text()) { ctx->r11 = ADD32(ctx->r11, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8007704C"
+before_vram = 0x800772D8
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008A7B4
+text = "bmh_english_letter(&ctx->r6, &ctx->r7); // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008A840
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008A8E4
+text = "if (bmh_english_text()) { ctx->r11 = ADD32(ctx->r11, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008A8F0
+text = "if (bmh_english_text()) { ctx->r25 = ADD32(ctx->r25, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008A960
+text = "if (bmh_english_text()) { ctx->r9 = ADD32(ctx->r9, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008A9D4
+text = "if (bmh_english_text()) { ctx->r8 = ADD32(ctx->r8, -7); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008A9DC
+text = "if (bmh_english_text()) { ctx->r12 = ADD32(ctx->r12, 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_8008A7B4"
+before_vram = 0x8008AA48
+text = "if (bmh_english_text()) { ctx->r25 = ADD32(ctx->r25, -8); } // bmh: English text"
+
 [[patches.hook]]
 func = "jp_func_8005C15C"
-before_vram = 0x8005C15C
-text = "bmh_english_intro_text(rdram); // bmh: English text"
+before_vram = 0x8005C2A4
+text = "if (bmh_english_text()) { ctx->r15 = ADD32(ctx->r15, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80063D38"
+before_vram = 0x80063E38
+text = "if (bmh_english_text()) { ctx->r9 = ADD32(ctx->r9, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80063E5C"
+before_vram = 0x80063ED0
+text = "if (bmh_english_text()) { ctx->r10 = ADD32(ctx->r10, -2); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80063E5C"
+before_vram = 0x80063F88
+text = "if (bmh_english_text()) { ctx->r14 = ADD32(ctx->r14, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_800642C4"
+before_vram = 0x800642FC
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, -2); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_800642C4"
+before_vram = 0x80064330
+text = "if (bmh_english_text()) { ctx->r11 = (gpr)(int32_t)((int32_t)ctx->r11 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80077398"
+before_vram = 0x80077450
+text = "if (bmh_english_text()) { ctx->r14 = ADD32(ctx->r14, -2); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80077398"
+before_vram = 0x80077504
+text = "if (bmh_english_text()) { ctx->r8 = ADD32(ctx->r8, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089CC8"
+before_vram = 0x80089DAC
+text = "if (bmh_english_text()) { ctx->r8 = ADD32(ctx->r8, 8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A0BC
+text = "if (bmh_english_text()) { ctx->r11 = (gpr)(int32_t)((int32_t)ctx->r11 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A0D4
+text = "if (bmh_english_text()) { ctx->r24 = (gpr)(int32_t)((int32_t)ctx->r24 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A0F0
+text = "if (bmh_english_text()) { ctx->r9 = (gpr)(int32_t)((int32_t)ctx->r9 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A110
+text = "if (bmh_english_text()) { ctx->r12 = (gpr)(int32_t)((int32_t)ctx->r12 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A114
+text = "if (bmh_english_text()) { ctx->r15 = (gpr)(int32_t)((int32_t)ctx->r15 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A140
+text = "if (bmh_english_text()) { ctx->r9 = (gpr)(int32_t)((int32_t)ctx->r9 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A158
+text = "if (bmh_english_text()) { ctx->r15 = (gpr)(int32_t)((int32_t)ctx->r15 >> 1); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_ovl_15DE50_80331620"
+before_vram = 0x803316D8
+text = "if (bmh_english_text()) { ctx->r14 = ADD32(ctx->r14, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_ovl_15DE50_8033170C"
+before_vram = 0x803317C4
+text = "if (bmh_english_text()) { ctx->r14 = ADD32(ctx->r14, -8); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_ovl_15DE50_803321B8"
+before_vram = 0x80332444
+text = "if (bmh_english_text()) { ctx->r4 = 0x74; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089E00
+text = "if (bmh_english_text()) { ctx->r15 = 0x45; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089E20
+text = "if (bmh_english_text()) { ctx->r5 = 0xC0; ctx->r6 = 0xB8; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089E3C
+text = "if (bmh_english_text()) { ctx->r4 = 0xC8; ctx->r5 = 0xB8; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089E80
+text = "if (bmh_english_text()) { ctx->r5 = 0xD8; ctx->r6 = 0xB8; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089E9C
+text = "if (bmh_english_text()) { ctx->r4 = 0xE0; ctx->r5 = 0xB8; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089EE0
+text = "if (bmh_english_text()) { ctx->r5 = 0xF0; ctx->r6 = 0xB8; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089F24
+text = "if (bmh_english_text()) { ctx->r5 = 0xB4; } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089DE0"
+before_vram = 0x80089EE8
+text = "if (bmh_english_text()) { MEM_W(0x10, ctx->r29) = 0x1A; ctx->r4 = 0xF8; ctx->r5 = 0xB8; ctx->r6 = 0xF0; ctx->r7 = 0x30; jp_func_8008A7B4(rdram, ctx); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x80089FD4
+text = "if (bmh_english_text()) { ctx->r10 = ADD32(ctx->r10, -2); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089F44"
+before_vram = 0x8008A05C
+text = "if (bmh_english_text()) { ctx->r24 = ADD32(ctx->r24, -2); } // bmh: English text"
+
+[[patches.hook]]
+func = "jp_func_80089BB8"
+before_vram = 0x80089C30
+text = "ctx->r12 = (gpr)(int32_t)bmh_english_line_time((int32_t)ctx->r8, (int32_t)ctx->r12); // bmh: English text"

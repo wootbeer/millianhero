@@ -25,10 +25,18 @@ void bmh_frame_swap(uint8_t* rdram, void* ctx);
 uint32_t bmh_music_volume(uint8_t* rdram, uint32_t player, uint32_t volume);
 uint32_t bmh_effects_volume(uint32_t volume);
 
-// src/game/english_text.cpp: the Japanese version with English text, at the
-// start of the intro's text drawing (bmh.jp.toml only: the USA version has
-// its own English).
-void bmh_english_intro_text(uint8_t* rdram);
+// src/game/english_text.cpp: the Japanese version with English text, as a
+// menu message (its number, x and table) or the arrow beside a yes/no (its
+// glyph and x) is drawn (bmh.jp.toml only: the USA version has its own
+// English).
+void bmh_english_message(uint8_t* rdram, int32_t message, uint64_t* x, uint64_t* table);
+void bmh_english_cursor(uint64_t* glyph, uint64_t* x);
+// Whether the text is English, and a letter's place in the font (s, t) from
+// the Japanese font's to the USA font's.
+int bmh_english_text(void);
+void bmh_english_letter(uint64_t* s, uint64_t* t);
+// How long a line of the story shows (its number, and the Japanese time).
+int32_t bmh_english_line_time(int32_t line, int32_t jp_time);
 
 // src/game/cheats.cpp: the Cheats and Hacks tabs' hooks into the game's own
 // checks (bmh.<version>.toml, "Cheats").

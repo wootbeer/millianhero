@@ -1,14 +1,17 @@
 // The Japanese version with the USA version's English text: while the
-// Japanese version runs, files that hold its text and fonts are replaced, as
-// they load, by the USA version's matching files, read from the USA ROM the
-// player installed beside it (both ROMs are needed). Nothing of either ROM
-// is in this project.
+// Japanese version runs, what holds its text is replaced by the USA
+// version's, read from the USA ROM the player installed beside it (both ROMs
+// are needed). Nothing of either ROM is in this project.
 //
-// Which files: STATUS.md, "The Japanese version with English text".
+// How each kind of text works: STATUS.md, "The Japanese version with English
+// text".
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <mutex>
 #include <vector>
 
@@ -22,16 +25,6 @@
 #include "bmh_versions.h"
 
 namespace {
-    // A Japanese file (its ROM offset and size) and the USA version's file
-    // in its place.
-    struct Swap { uint32_t jp_rom, jp_size, us_rom, us_size; };
-    constexpr Swap kSwaps[] = {
-        { 0x64D4A0, 0x3D50, 0x64C3C0, 0x28A0 },   // loaded to 0x80383000 before each scene
-        { 0xB5B7B0, 0x12D30, 0xB588B0, 0x9620 },  // loaded to 0x8024CD30 at the title
-        { 0xB73010, 0x11CE0, 0xB69820, 0x11A40 }, // loaded to 0x80383000 before the area select
-        { 0xB84CF0, 0x3250, 0xB7B260, 0x38E0 },   // loaded to 0x80383000 after it
-    };
-
     std::mutex rom_mutex;
     std::vector<uint8_t> us_rom; // big-endian, as installed
     bool us_rom_tried = false;
@@ -51,17 +44,6 @@ namespace {
         return us_rom;
     }
 
-    // The intro's strings, in the game segment (the decomp's Demo_ text):
-    // a table of 7 pointers, each to a header (0x0C bytes, the number of
-    // lines at 0x08) and 16-bit glyph numbers, -1 ending each line.
-    constexpr uint32_t kIntroCount = 7;
-    constexpr uint32_t kUsGameRom = 0x4DFF0, kUsGameRam = 0x8005BAD0;
-    constexpr uint32_t kUsIntroTable = 0x8010289C, kJpIntroTable = 0x80102630;
-    constexpr uint32_t kJpIntroShown = 0x801334B8; // the string the intro shows (USA 0x801347E8)
-    uint32_t jp_intro[kIntroCount] = {};
-    uint32_t en_intro[kIntroCount] = {};
-    bool intro_ready = false, intro_tried = false;
-
     uint32_t rom_word(const std::vector<uint8_t>& rom, uint32_t at) {
         return (uint32_t)rom[at] << 24 | (uint32_t)rom[at + 1] << 16 | (uint32_t)rom[at + 2] << 8 | rom[at + 3];
     }
@@ -74,107 +56,251 @@ namespace {
         *reinterpret_cast<uint32_t*>(rdram + (addr - 0x80000000u)) = value;
     }
 
-    // Copies the USA version's intro strings beside the game's memory (the
-    // runtime's heap, past what the game uses) and notes where each went.
-    void prepare_intro(uint8_t* rdram) {
-        intro_tried = true;
-        const std::vector<uint8_t>& us = usa_rom();
-        if (us.empty()) {
-            return;
+    // `size` bytes of the USA ROM to RAM.
+    void copy_rom(uint8_t* rdram, const std::vector<uint8_t>& us, uint32_t from, uint32_t to, uint32_t size) {
+        for (uint32_t i = 0; i < size; i++) {
+            rdram[((to + i) - 0x80000000u) ^ 3] = us[from + i];
         }
-        auto rom_at = [](uint32_t ram) { return ram - kUsGameRam + kUsGameRom; };
-        uint32_t start[kIntroCount], size[kIntroCount], total = 0;
-        for (uint32_t i = 0; i < kIntroCount; i++) {
-            start[i] = rom_at(rom_word(us, rom_at(kUsIntroTable + 4 * i)));
-            if (start[i] + 0x0C > us.size()) {
-                return;
-            }
-            // The header's line count, then glyphs up to that many line ends.
-            int lines = (int16_t)(us[start[i] + 8] << 8 | us[start[i] + 9]);
-            uint32_t at = start[i] + 0x0C;
-            while (lines > 0 && at + 2 <= us.size() && at - start[i] < 0x1000) {
-                if ((int16_t)(us[at] << 8 | us[at + 1]) == -1) {
-                    lines--;
-                }
-                at += 2;
-            }
-            if (lines != 0) {
-                return;
-            }
-            size[i] = (at - start[i] + 3) & ~3u;
-            total += size[i];
-        }
-        uint8_t* buffer = static_cast<uint8_t*>(recomp::alloc(rdram, total));
+    }
+
+    // The same, to memory of its own past the game's (0 if there's none).
+    uint32_t copy_rom_to_heap(uint8_t* rdram, const std::vector<uint8_t>& us, uint32_t from, uint32_t size) {
+        uint8_t* buffer = static_cast<uint8_t*>(recomp::alloc(rdram, size));
         if (buffer == nullptr) {
+            return 0;
+        }
+        const uint32_t addr = 0x80000000u + (uint32_t)(buffer - rdram);
+        copy_rom(rdram, us, from, addr, size);
+        return addr;
+    }
+
+    // --- Files ------------------------------------------------------------
+
+    struct File { uint32_t rom, size; };
+    // A Japanese file (by its ROM offset) and the USA version's in its place.
+    // The font is loaded by the code itself; the rest come from the sprite
+    // data, below, as it's loaded.
+    struct Swap { uint32_t jp_size; File us; };
+    std::map<uint32_t, Swap> swaps = {
+        { 0x64D4A0, { 0x3D50, { 0x64C3C0, 0x28A0 } } }, // the font, before each scene
+    };
+
+    // The menus' sprite data: what each sprite is made of, and for each
+    // picture its file (where it starts and ends in the ROM) and where the
+    // parts are in it. The two versions' are alike but for these numbers,
+    // the USA version's having two pieces the Japanese one doesn't.
+    constexpr uint32_t kSpritesRam = 0x80320000;
+    constexpr File kJpSprites = { 0x149EC0, 0x4930 }, kUsSprites = { 0x147BB0, 0x4990 };
+    constexpr uint32_t kNowhere = 0xFFFFFFFFu;
+
+    // Where a byte of the USA sprite data is in the Japanese one.
+    constexpr uint32_t jp_sprite_at(uint32_t us_at) {
+        if (us_at < 0x1484) {
+            return us_at;
+        }
+        if (us_at < 0x1508) {
+            return kNowhere; // a screen only the USA version has
+        }
+        return us_at < 0x17A4 ? us_at - 0x84 : us_at - 0x60;
+    }
+
+    void replace_sprites(uint8_t* rdram, const std::vector<uint8_t>& us) {
+        if (us.size() < (size_t)kUsSprites.rom + kUsSprites.size) {
             return;
         }
-        uint32_t addr = 0x80000000u + (uint32_t)(buffer - rdram);
-        for (uint32_t i = 0; i < kIntroCount; i++) {
-            jp_intro[i] = read32(rdram, kJpIntroTable + 4 * i);
-            en_intro[i] = addr;
-            for (uint32_t b = 0; b < size[i]; b++) {
-                rdram[((addr + b) - 0x80000000u) ^ 3] = us[start[i] + b];
+        auto is_file = [](uint32_t w) { return w >= 0x600000 && w < 0xC00000; };
+        auto us_word = [&](uint32_t at) { return rom_word(us, kUsSprites.rom + at); };
+        for (uint32_t at = 0; at < kUsSprites.size; at += 4) {
+            const uint32_t to = jp_sprite_at(at);
+            if (to == kNowhere) {
+                continue;
             }
-            addr += size[i];
+            const uint32_t jp = read32(rdram, kSpritesRam + to), w = us_word(at);
+            if (is_file(jp)) {
+                // The game goes on loading its own file, which is replaced
+                // once it's in memory.
+                const uint32_t jp_end = read32(rdram, kSpritesRam + to + 4), us_end = us_word(at + 4);
+                if (is_file(jp_end) && jp_end > jp && us_end > w && us_end <= us.size()) {
+                    swaps[jp] = { jp_end - jp, { w, us_end - w } };
+                    at += 4;
+                }
+                continue;
+            }
+            uint32_t value = w;
+            if (w >= kSpritesRam && w < kSpritesRam + kUsSprites.size) {
+                const uint32_t target = jp_sprite_at(w - kSpritesRam);
+                if (target == kNowhere) {
+                    continue;
+                }
+                value = kSpritesRam + target;
+            }
+            write32(rdram, kSpritesRam + to, value);
         }
-        intro_ready = true;
         if (bmh::debug_log_enabled()) {
-            std::fprintf(stderr, "[BMH TEXT] the intro's %u strings from the USA ROM, 0x%X bytes\n", kIntroCount, total);
+            std::fprintf(stderr, "[BMH TEXT] sprite data: the USA version's, %zu files\n", swaps.size());
+        }
+    }
+
+    // --- The menus' messages ----------------------------------------------
+
+    // Four menus' messages, each menu's packed in its overlay (glyph numbers,
+    // -1 ending each), and drawn by number at an x of its own.
+    struct Messages { uint32_t jp_table, us_rom; uint32_t copy; };
+    Messages messages[] = {
+        { 0x803361BC, 0x14C540 + 0x61BC, 0 },
+        { 0x803332B0, 0x153B70 + 0x32B0, 0 }, // the file select
+        { 0x80331850, 0x15A7D0 + 0x1850, 0 },
+        { 0x80332D54, 0x15C0D0 + 0x2D44, 0 },
+    };
+    constexpr uint32_t kMessagesSize = 0x800; // more than any of them has
+
+    struct MessageX { uint32_t jp_table; int32_t message, us_x; };
+    constexpr MessageX kMessageX[] = {
+        { 0x803361BC, 0, 0x78 }, { 0x803361BC, 1, 0x5C },
+        { 0x803332B0, 0, 0x6C }, { 0x803332B0, 1, 0x5C }, { 0x803332B0, 2, 0x74 }, { 0x803332B0, 3, 0x60 },
+        { 0x803332B0, 4, 0x38 }, { 0x803332B0, 5, 0x5C }, { 0x803332B0, 6, 0x5C },
+        { 0x80331850, 0, 0x5C }, { 0x80331850, 1, 0x5C },
+    };
+
+    // --- The game's string tables -----------------------------------------
+
+    // The USA version's main segment: where its data is in the ROM.
+    constexpr uint32_t kUsGameRom = 0x4DFF0, kUsGameRam = 0x8005BAD0;
+
+    // Tables of pointers to strings (glyph numbers) in the main segment's
+    // data: each Japanese table and its USA twin, with as many entries.
+    struct TextTable { uint32_t jp_table, us_table, count; };
+    constexpr TextTable kTables[] = {
+        { 0x80102630, 0x8010289C, 7 },
+        { 0x80103A9C, 0x80103CDC, 6 },
+        { 0x80104524, 0x80104A14, 84 },
+        { 0x80106618, 0x80106CFC, 41 },
+        { 0x8010FA10, 0x80110D4C, 233 },
+    };
+
+    // Points the Japanese tables at copies of the USA strings. Each table's
+    // strings lie together right before it, so they're copied as one block.
+    void replace_tables(uint8_t* rdram, const std::vector<uint8_t>& us) {
+        auto rom_at = [](uint32_t ram) { return ram - kUsGameRam + kUsGameRom; };
+        uint32_t replaced = 0;
+        for (const TextTable& t : kTables) {
+            if (us.size() < (size_t)rom_at(t.us_table) + 4 * t.count) {
+                return;
+            }
+            uint32_t first = t.us_table;
+            bool sound = true;
+            for (uint32_t i = 0; i < t.count; i++) {
+                const uint32_t s = rom_word(us, rom_at(t.us_table + 4 * i));
+                sound = sound && s >= kUsGameRam && s < t.us_table;
+                first = std::min(first, s);
+            }
+            const uint32_t copy = sound ? copy_rom_to_heap(rdram, us, rom_at(first), t.us_table - first) : 0;
+            if (copy == 0) {
+                continue;
+            }
+            for (uint32_t i = 0; i < t.count; i++) {
+                write32(rdram, t.jp_table + 4 * i, copy + rom_word(us, rom_at(t.us_table + 4 * i)) - first);
+            }
+            replaced += t.count;
+        }
+        if (bmh::debug_log_enabled()) {
+            std::fprintf(stderr, "[BMH TEXT] %u strings from the USA ROM\n", replaced);
         }
     }
 
     bool wanted() {
-        // For now a test switch; the option comes once the files are checked.
+        // For now a test switch; the option comes once the text is checked.
         static const bool on = std::getenv("BMH_ENGLISH_TEXT") != nullptr;
-        return on;
+        return on && bmh::running_version() == bmh::Version::JP;
+    }
+}
+
+extern "C" int bmh_english_text(void) {
+    if (!wanted()) {
+        return 0;
+    }
+    static const bool rom = !usa_rom().empty();
+    return rom ? 1 : 0;
+}
+
+extern "C" int32_t bmh_english_line_time(int32_t line, int32_t jp_time) {
+    // How long each of the story's lines shows: with the string itself in the
+    // Japanese version, in a table before the strings' in the USA one.
+    constexpr uint32_t kTimes = 0x80110B78 - kUsGameRam + kUsGameRom;
+    if (!bmh_english_text() || line < 0 || line >= 233 || usa_rom().size() < (size_t)kTimes + 2 * 233) {
+        return jp_time;
+    }
+    const std::vector<uint8_t>& us = usa_rom();
+    return (int16_t)(us[kTimes + 2 * line] << 8 | us[kTimes + 2 * line + 1]);
+}
+
+extern "C" void bmh_english_letter(uint64_t* s, uint64_t* t) {
+    // From the letter's place in the Japanese font (16 by 16, 16 to a row)
+    // to its number, and to its place in the USA font (8 by 16, 32 to a row).
+    if (bmh_english_text()) {
+        const uint32_t letter = (uint32_t)*t + ((uint32_t)*s >> 4);
+        *s = (letter & 0x1F) << 3;
+        *t = (letter >> 5) << 4;
     }
 }
 
 void bmh::english_text::segment_loaded(uint8_t* rdram, uint32_t rom, uint32_t ram, uint32_t size) {
-    if (bmh::running_version() != bmh::Version::JP || !wanted()) {
+    constexpr uint32_t kJpGameRom = 0x4DE90;
+    if (!wanted()) {
         return;
     }
-    for (const Swap& s : kSwaps) {
-        if (rom != s.jp_rom || size != s.jp_size) {
-            continue;
-        }
-        const std::vector<uint8_t>& us = usa_rom();
-        if (us.size() < (size_t)s.us_rom + s.us_size) {
-            return;
-        }
-        for (uint32_t i = 0; i < s.us_size; i++) {
-            rdram[((ram + i) - 0x80000000u) ^ 3] = us[s.us_rom + i];
-        }
-        if (bmh::debug_log_enabled()) {
-            std::fprintf(stderr, "[BMH TEXT] ROM 0x%06X at 0x%08X: the USA version's 0x%06X instead\n", rom, ram, s.us_rom);
-        }
+    const std::vector<uint8_t>& us = usa_rom();
+    if (us.empty()) {
         return;
+    }
+    if (rom == kJpGameRom) {
+        replace_tables(rdram, us);
+        return;
+    }
+    if (rom == kJpSprites.rom && size == kJpSprites.size && ram == kSpritesRam) {
+        replace_sprites(rdram, us);
+        return;
+    }
+    const auto s = swaps.find(rom);
+    if (s == swaps.end() || s->second.jp_size != size || us.size() < (size_t)s->second.us.rom + s->second.us.size) {
+        return;
+    }
+    copy_rom(rdram, us, s->second.us.rom, ram, s->second.us.size);
+    if (bmh::debug_log_enabled()) {
+        std::fprintf(stderr, "[BMH TEXT] ROM 0x%06X at 0x%08X: the USA version's 0x%06X instead\n", rom, ram, s->second.us.rom);
     }
 }
 
-// At the start of the intro's text drawing (jp_func_8005C15C, bmh.jp.toml):
-// the string it's about to draw, when it's one of the Japanese version's own,
-// becomes the USA version's.
-extern "C" void bmh_english_intro_text(uint8_t* rdram) {
-    if (bmh::running_version() != bmh::Version::JP || !wanted()) {
+extern "C" void bmh_english_message(uint8_t* rdram, int32_t message, uint64_t* x, uint64_t* table) {
+    if (!wanted()) {
         return;
     }
-    if (!intro_tried) {
-        prepare_intro(rdram);
-    }
-    if (!intro_ready) {
-        return;
-    }
-    const uint32_t shown = read32(rdram, kJpIntroShown);
-    for (uint32_t i = 0; i < kIntroCount; i++) {
-        if (shown == jp_intro[i]) {
-            write32(rdram, kJpIntroShown, en_intro[i]);
-            static bool logged[kIntroCount] = {};
-            if (bmh::debug_log_enabled() && !logged[i]) {
-                logged[i] = true;
-                std::fprintf(stderr, "[BMH TEXT] the intro's string %u in English\n", i);
-            }
+    const std::vector<uint8_t>& us = usa_rom();
+    const uint32_t jp_table = (uint32_t)*table;
+    for (Messages& m : messages) {
+        if (m.jp_table != jp_table || us.size() < (size_t)m.us_rom + kMessagesSize) {
+            continue;
+        }
+        if (m.copy == 0) {
+            m.copy = copy_rom_to_heap(rdram, us, m.us_rom, kMessagesSize);
+        }
+        if (m.copy == 0) {
             return;
         }
+        *table = (uint64_t)(int64_t)(int32_t)m.copy;
+        for (const MessageX& mx : kMessageX) {
+            if (mx.jp_table == jp_table && mx.message == message) {
+                *x = (uint64_t)mx.us_x;
+            }
+        }
+    }
+}
+
+extern "C" void bmh_english_cursor(uint64_t* glyph, uint64_t* x) {
+    // The arrow beside a yes/no: another number in the USA font, and the
+    // choices are further right.
+    if (bmh_english_text() && (uint32_t)*glyph == 0xF6) {
+        *glyph = 0x48;
+        *x += 0x14;
     }
 }

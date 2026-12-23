@@ -176,114 +176,61 @@ that driver doesn't play in real time, so it can't show this problem.)
 
 ## The Japanese version with English text
 
-In progress, behind a test switch (BMH_ENGLISH_TEXT): src/game/english_text.cpp
-reads the USA ROM installed beside the Japanese one and, as the Japanese
-version loads each file in its table, puts the USA version's file in its
-place. Checked so far: the file select's labels show in English and the game
-plays on into a stage; the swapped scene file loads before each scene with
-no crash.
+Works in every scene checked so far, still behind a test switch
+(BMH_ENGLISH_TEXT). While the Japanese version runs, src/game/english_text.cpp
+reads the USA ROM installed beside it (both ROMs are needed) and replaces what
+holds the text. There are five kinds:
 
-Found next: the file select's message box shows broken characters with the
-swap on. Its string is still the Japanese version's (held with the code: the
-game segment, or the file select's overlay at 0x80330000, which can't be
-swapped whole), drawn with the USA font the title's file now brings. Strings
-held with the code need their own replacement: where the Japanese version
-draws a string, the USA version's matching string instead, from the two
-versions' string tables matched up (the way the cheats' addresses were
-matched, through twin functions). 
+- **Pictures** (title, menus' labels, save slots, planet names). The menus'
+  sprite data (Japan ROM 0x149EC0, USA 0x147BB0, both loaded to 0x80320000)
+  says what each sprite is made of, where its picture's file is in the ROM
+  and where the parts are in it. The two versions' line up, except for two
+  pieces only the USA version has (0x1484-0x1508 and 0x60 bytes in all), so
+  the USA values go into the Japanese layout with their pointers moved. The
+  files' addresses stay Japanese, and each file is replaced as it's loaded:
+  the pairs come from the same data. 68 files, 25 of them different.
+- **The font** (Japan 0x64D4A0, USA 0x64C3C0), loaded before each scene.
+- **String tables** in the main segment: tables of pointers to strings of
+  16-bit glyph numbers. The Japanese pointers go to copies of the USA
+  strings in the runtime's heap (0x81000000 and up, which the game reads).
 
-The intro's strings are the first held with the code to be replaced: the
-two versions' tables (USA 0x8010289C, Japan 0x80102630, matched through twin
-functions, 7 strings each) and the string the intro shows (USA 0x801347E8,
-Japan 0x801334B8). At the start of the Japanese text drawing
-(jp_func_8005C15C, twin of us_func_8005C2BC) the string about to be drawn,
-when it's one of the Japanese table's, becomes the USA one, copied from the
-USA ROM into the runtime's heap (past the game's 8 MB). It runs with no crash,
-but where these 7 strings show is still to find: the function runs on the
-way through the file select with no string to draw (the pointer stays 0),
-and the intro and the file select's message box use other text. The
-decomp's "Demo" names may not mean the intro.
+  | Japan table | USA table | entries |
+  |---|---|---|
+  | 0x80102630 | 0x8010289C | 7 |
+  | 0x80103A9C | 0x80103CDC | 6 |
+  | 0x80104524 | 0x80104A14 | 84 |
+  | 0x80106618 | 0x80106CFC | 41 |
+  | 0x8010FA10 | 0x80110D4C | 233 (the story's lines) |
 
-Which file brings the font: with the title's file left unswapped, the file
-select's labels still show in English and its message box and the save
-slots' planet and area lines are still broken. The labels and the font come
-with the file loaded to 0x80383000 before the menus (USA 0xB69820); the
-broken lines are text the Japanese code puts together itself (its own glyph
-numbers) and draws with that font. Neither named glyph function
-(Cutscene_RenderChar, Japan jp_func_8008A7B4; Demo_RenderChar, Japan
-jp_func_8005BE10) is called on the way through the file select: its text
-has a drawer of its own, still to find.
+  The last three have a header a number shorter in the USA version (0xA
+  bytes, not 0xC). For the story's lines, the number left out is how long
+  the line shows: the USA version has those times in a table of their own
+  (0x80110B78).
+- **The menus' messages** (the box at the bottom): packed glyph numbers in
+  each menu's overlay, -1 ending each, drawn by number by jp_func_80063D38
+  (USA us_func_80063C58) at an x given by the code. Its table and x become
+  the USA version's. jp_func_80063CC8 draws the arrow beside a yes/no.
+- **Letter sizes.** The USA font's letters are 8 wide, 32 to a row; the
+  Japanese font's are 16 wide, 16 to a row. The versions' text code differs
+  only in the numbers that follow from that. Every function of the main
+  segment was paired with its USA twin (2014 of 2026) and the constants
+  compared, and the same for eight menu overlays; the hooks at the end of
+  bmh.jp.toml correct each number that differs because of the text. They do
+  nothing unless English text is on.
 
-The file select's code: all 21 functions of the Japanese overlay (ROM
-0x155E20, at 0x80330000) have an exact USA twin, 17 of them in the USA's
-overlay at ROM 0x153B70. Their data addresses differ by the overlay's own
-layout (most Japanese data sits 0x40 below the USA's) and by a few
-globals (the current file, 0x8013355C in Japan, 0x8013488C in the USA);
-none of the data they point to looks like text, and no code points into
-the file loaded to 0x80383000. So the message box's strings are reached
-through a pointer the code is given (a table in a loaded file, or built
-at run time). With the file select up, RAM holds five tables of pointers to strings
-(16-bit glyph numbers, 0xFFFF ending a line), in the main segment's data,
-each with a USA twin of the same number of entries:
+Compared with the USA version side by side: the title, the file select with
+its message box and save slots, the options page, the score screen, the area
+select, the start of a stage, and the first part of a new game's opening (the
+lines, and when they come and go). Plain Japanese is unchanged.
 
-| Japan table | USA table | entries | Japan strings | USA strings |
-|---|---|---|---|---|
-| 0x80102630 | 0x8010289C | 7 | 0x138 bytes | 0x144 bytes |
-| 0x80103A9C | 0x80103CDC | 6 | 0x110 | 0x110 |
-| 0x80104524 | 0x80104A14 | 84 | 0xA44 | 0xCF4 |
-| 0x80106618 | 0x80106CFC | 41 | 0xE78 | 0x106C |
-| 0x8010FA10 | 0x80110D4C | 233 | 0x3110 | 0x3D6C |
+Not checked: the copy question (the clear one is fine), the clock's place on
+screen (jp_func_80089DE0), a planet's score list, the sound test, the rest of
+the story, and the ending. Known differences left alone: jp_func_800714B0
+counts to 0x1F where the USA version counts to 0x2E, jp_func_800842DC and
+jp_func_80084350 use 0x12C where it uses 0xB4, and one screen only the USA
+version has. None is known to be about text.
 
-(Each table's strings run from its first string up to the table; some
-strings hold more after their first line end, so they're copied as a
-block.) Pointing all 371 Japanese entries at copies of the USA strings (in
-the runtime's heap, 0x81000000 and up, which the game reads fine: the
-Japanese strings moved there still show) changes nothing on the file
-select: its message box stays broken. The box only shows while a file is
-highlighted, about a second on the test route; holding there (only the
-first press on the file select) shows it, and its text changes as it
-goes, so it looks built at run time rather than taken from these tables.
-Where these tables' strings are drawn is still to find; the code is not
-kept until that's known.
+Left to do: a real option in place of the test switch, and netplay (the
+story's line times and the string pointers are part of the game's state, so
+both players need the same choice).
 
-The box's message isn't handed to any function as glyph numbers: with the
-box held on screen, every call the file select's code makes outside its
-overlay (56 functions) was logged for an argument pointing at a 0xFFFF-ended
-glyph string, or at a structure holding a pointer to one, and none did.
-The overlay's code and data hold no address or segment offset into the file
-loaded to 0x80383000 at the file select (Japan ROM 0xB84CF0, 0x3250 bytes;
-USA 0xB7B260, 0x38E0, which English mode puts in its place). So the box's
-message may be a picture in that file, picked by the file's own index, and
-drawn with the Japanese version's sizes. A lead: the code reads a table of
-12-byte entries at Japan 0x80324938 (USA 0x80324998), which looks like
-layout. Next: compare the two files' headers and that table, then draw the
-box with the USA values. (The paired functions' differing constants need
-checking by hand: the recompiler merges functions that fall into each
-other, so a pairing can match the wrong code.) Still to check: the area select, the
-cutscenes' text, the file select's message box, then a real option on the
-launcher or the General tab, and netplay (both players need the same text,
-or the string pointer differs).
-
-What was found first:
-
-- The intro's text (func_8004DFF0's drawing loop, from the decomp's
-  `Demo_*`) is a list of 16-bit glyph numbers per string, drawn from a font
-  texture 32 glyphs wide (8x16 each). Cutscenes have their own renderer
-  with several fonts. So English in the Japanese version needs both the USA
-  version's strings and its font textures: the Japanese font has no Latin
-  glyphs at the numbers the USA strings use.
-- The same path through the game (sp.sh, both versions) loads files of the
-  same sizes for the stage data (the first 33 loads match), but some files
-  differ every time: one of 0x28A0 bytes in the USA version against 0x3D50
-  in the Japanese one, loaded before each scene, and one of 0x9620 against
-  0x12D30 at the title. These are the likely text and font banks.
-- Menus probably draw their words as images, which would be more files to
-  take from the USA ROM.
-
-The approach this points to: with both ROMs present, while the Japanese
-version runs, load the USA ROM's file in place of each Japanese text or font
-file (through the loader hook), where the game reads the file only through
-offsets inside it. Each such file has to be checked: one whose layout the
-Japanese code reads differently, or which holds addresses, needs a
-translation of its own. The text in the game's code segment (the intro's
-strings) needs its own replacement.
