@@ -167,6 +167,17 @@ func = "jp_func_80024544"
 before_vram = 0x8002472C
 text = "bmh_coop_player2_damage(rdram, ctx); // bmh: co-op"
 
+# The sky in widescreen (src/game/sky.cpp): at the start of both draw functions.
+[[patches.hook]]
+func = "jp_func_8006C508"
+before_vram = 0x8006C508
+text = "if (bmh_sky_draw(rdram, ctx, 0)) { return; } // bmh: sky"
+
+[[patches.hook]]
+func = "jp_func_8006CD3C"
+before_vram = 0x8006CD3C
+text = "if (bmh_sky_draw(rdram, ctx, 1)) { return; } // bmh: sky"
+
 # The HUD (src/game/hud.cpp): around the scene draw's HUD call, and at the
 # start of the HUD's sprite and number helpers (x in a1 and a2).
 [[patches.hook]]

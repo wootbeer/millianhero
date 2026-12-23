@@ -60,6 +60,9 @@
   host leaves, the joiner plays on as player 1 with the camera; if the
   joiner leaves, player 2's Bomberman leaves. `--netplay`, `--host` and
   `--join` on the command line.
+- The sky fills the window in widescreen, both versions: it stopped at 4:3,
+  with blank sides. The strip along the top and the smeared ends of the wavy
+  skies, which a TV's overscan hid, are gone too.
 - The HUD at the screen's edges in widescreen, as far as the Graphics tab's
   HUD Ratio allows (Original keeps it in the 4:3 area).
 

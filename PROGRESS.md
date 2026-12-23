@@ -24,7 +24,11 @@ and leave the game's own behaviour, look and balance alone.
   (func_8001F790 and func_8001F810 in the USA version) only goes on when
   osEepromProbe reports a 4 Kbit EEPROM (1), and its save is 512 bytes.
 - **Widescreen**: RT64's Expand fills the window, and the HUD moves out to
-  its edges (src/game/hud.cpp).
+  its edges (src/game/hud.cpp). The sky is a 320 wide picture that repeats
+  sideways: three copies are drawn (src/game/sky.cpp), enough for windows up
+  to about 3.4:1 (waves) or 3.9:1. Seen: maps 5, 15, 60, 87, 88 and 185, the
+  last in both versions; a few pictures show a faint join where they repeat.
+  The frame's display list peaks at about 30 of its 64 KB with the waves.
 - **Music and sound effect volumes** on the Sound tab
   (src/main/sound_volumes.cpp), each player's own in netplay: the audio
   heap and the audio thread's stack are left out of the sync check.
