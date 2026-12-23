@@ -41,5 +41,15 @@ and leave the game's own behaviour, look and balance alone.
   Still to do: the N64's own slowdown in heavy scenes isn't reproduced, and
   bomb fuses and other timers would need measuring on real hardware to
   compare.
-- The Japanese version with the USA version's English text.
+- The Japanese version with the USA version's English text (in progress,
+  STATUS.md).
+- Keep stats between sessions in the USA version, as the Japanese version
+  does (an option, off by default): lives, health, max health, bomb and fire
+  power and gems. The USA version resets them when a file is loaded
+  (func_80088134 and its siblings) and leaves the save's fields for them
+  empty; the Japanese version writes them into the same file layout (0x4B to
+  0x50 of each 0x78-byte file: its save shows 4 and 4 at 0x4C and 0x4D, the
+  starting health). Next: each field from the Japanese version's save code,
+  then the USA version writes them and loads them back. The values travel in
+  the save, so netplay's shared save carries them.
 - The European version, given a ROM.
