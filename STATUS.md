@@ -324,3 +324,19 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   stages.
 - The netplay server's checks: `node tools/matchmaker/test.mjs`. It found that IPv6 players shared
   one limit on new public games; fixed in worker.js, which still has to be deployed.
+
+## RT64 texture packs (.rtz)
+
+- They installed but were skipped as "non-mod": each project has to register the format, and this
+  one didn't. `register_texture_pack_type` (src/main/main.cpp) does, before `recomp::start`.
+- A pack without a mod.json is named after its file. N64ModernRuntime 0012 uses UTF-8 for that name,
+  its settings file and the extension looked up in the folder scan, as `string()` throws on Windows
+  for characters outside the system's code page.
+- Netplay turns mods off for the session without saving that, but starting the game saves mods.json
+  anyway, with everything off. N64ModernRuntime 0013 keeps saving what the player had on.
+- Checked on Linux with small made-up packs on the file screen: listed; turned off and on and dragged
+  into another order while running, the higher one winning; a Japanese file name; an RT64 pack over a
+  Rice one; textures in an .nrm; a code mod in an .nrm. In netplay RT64 packs are off (Rice packs stay
+  on), 0 of 1,331 frames differ, and mods.json keeps each player's choice.
+- Not tested: Windows (the file name fix especially), Android, the Install Mods button, a real pack.
+  A Japanese pack name shows as empty boxes: the menu's font has no Japanese.

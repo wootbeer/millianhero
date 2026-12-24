@@ -59,6 +59,7 @@
 
 #include "librecomp/game.hpp"
 #include "librecomp/helpers.hpp"
+#include "librecomp/mods.hpp"
 
 #include "bmh_android.h"
 #include "bmh_chat.h"
@@ -768,6 +769,30 @@ void bmh_report_fatal_error(const char* message);
 // as quitting starts.
 extern std::atomic_bool exited;
 
+// RT64 texture packs (.rtz: a zip with an rt64.json). recompui loads them, but
+// the mod loader only knows the .nrm format by itself, and skips the rest of
+// the mods folder. A pack needs no mod.json: it's then named after its file and
+// starts turned on. An .nrm mod with an rt64.json gets its textures too.
+static void register_texture_pack_type() {
+    const recomp::mods::ModContentType type{
+        .content_filename = "rt64.json",
+        .allow_runtime_toggle = true,
+        .on_enabled = [](recomp::mods::ModContext& context, const recomp::mods::ModHandle& mod) {
+            recompui::renderer::enable_texture_pack(context, mod);
+        },
+        .on_disabled = [](recomp::mods::ModContext&, const recomp::mods::ModHandle& mod) {
+            recompui::renderer::disable_texture_pack(mod);
+        },
+        .on_reordered = [](recomp::mods::ModContext&) {
+            recompui::renderer::trigger_texture_pack_update();
+        },
+    };
+    const recomp::mods::ModContentTypeId id = recomp::mods::register_mod_content_type(type);
+    if (!recomp::mods::register_mod_container_type("rtz", { id }, false)) {
+        fprintf(stderr, "Couldn't register the .rtz texture pack format.\n");
+    }
+}
+
 // Quitting joins the game, graphics and event threads before recomp::start
 // returns. On Windows that took long enough that the window stopped pumping
 // messages and Windows closed the game as hung ("stopped interacting with
@@ -883,6 +908,7 @@ int main(int argc, char** argv) {
     runtime_argv.push_back(nullptr);
 
     bmh::register_printf_export();
+    register_texture_pack_type();
     bmh::restart::install(argc, argv);
 
     // Rice Video texture packs (an emulator's hires_texture folder) go in

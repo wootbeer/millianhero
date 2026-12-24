@@ -78,7 +78,7 @@ at once, the menu opening mid-touch.
 | Add to Steam (launcher) | hidden on Android |
 | Texture Packs, Open Folder | button hidden (app storage can't be opened by a file manager) |
 | Rice texture packs | compiled in; no way to put a pack in `texture_packs/` yet |
-| RT64 packs (.rtz, Mods tab, Install Mods) | the picker allows several files; untested |
+| RT64 packs (.rtz, Mods tab, Install Mods) | registered with the mod loader (src/main/main.cpp), tested on Linux; the picker allows several files; untested on Android |
 | Screen Filter, Bloom, MSAA | to test |
 
 ## Progress

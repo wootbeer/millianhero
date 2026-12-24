@@ -95,7 +95,9 @@ left trigger.
 the settings. The on-screen buttons are set on the **Touch** tab.
 
 ## Texture Packs
-- **RT64 packs** (`.rtz`): install them from the Mods tab.
+- **RT64 packs** (`.rtz`): install them from the Mods tab. They can be turned on
+  and off, and dragged into another order, while the game runs; the higher one
+  in the list wins. Like other mods, they're off during netplay.
 - **Rice packs** (emulator `hires_texture` packs): put the pack's folder in the
   `texture_packs` folder. Graphics > Texture Packs > **Open Folder** opens it.
   Texture Packs can be turned off there too, before the game starts.

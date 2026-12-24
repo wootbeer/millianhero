@@ -76,6 +76,11 @@
   tried on a device yet.
 
 ### Fixed
+- RT64 texture packs (`.rtz`) installed but never loaded or showed in the Mods
+  tab. They now load, and can be turned on and off and reordered while playing.
+- A netplay session left every mod turned off afterwards.
+- Windows: a file in the mods folder whose name has characters outside the PC's
+  language, such as Japanese on an English PC, could stop the game from starting.
 - Netplay server: players on IPv6 shared one limit on new public games, so only
   three of them could list a game every 10 minutes. Needs a `wrangler deploy`.
 - Turning Level Select off during a stage it had opened could leave you on a
