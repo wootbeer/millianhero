@@ -1,0 +1,142 @@
+diff --git a/recompui/src/composites/ui_mod_installer.cpp b/recompui/src/composites/ui_mod_installer.cpp
+--- a/recompui/src/composites/ui_mod_installer.cpp
++++ b/recompui/src/composites/ui_mod_installer.cpp
+@@ -7,6 +7,12 @@
+     static const char *TextureDatabaseFilename = "rt64.json";
+     static const std::u8string OldExtension = u8".old";
+     static const std::u8string NewExtension = u8".new";
++
++    // For the messages (UTF-8). On Windows, string() throws for characters outside the system's code page.
++    static std::string path_text(const std::filesystem::path &path) {
++        const std::u8string text = path.u8string();
++        return std::string(text.begin(), text.end());
++    }
+ 
+     static bool is_dynamic_lib(const std::filesystem::path &file_path) {
+ #if defined(_WIN32)
+@@ -63,7 +69,7 @@
+ 
+         if (recomp::mods::is_mod_deprecated(installation.mod_id, installation.mod_version)) {
+             recomp::mods::DeprecationStatus deprecation_status = recomp::mods::get_mod_deprecation_status(installation.mod_id);
+-            result.error_messages.emplace_back("Ignoring " + file_path.filename().string() + " for installation. " + recomp::mods::deprecation_status_to_message(deprecation_status));
++            result.error_messages.emplace_back("Ignoring " + path_text(file_path.filename()) + " for installation. " + recomp::mods::deprecation_status_to_message(deprecation_status));
+             return;
+         }
+ 
+@@ -71,12 +77,12 @@
+         if (exists) {
+             std::filesystem::copy(file_path, target_write_path, ec);
+             if (ec) {
+-                result.error_messages.emplace_back("Unable to install " + file_path.filename().string() + " to mod directory.");
++                result.error_messages.emplace_back("Unable to install " + path_text(file_path.filename()) + " to mod directory.");
+                 return;
+             }
+         }
+         else {
+-            result.error_messages.emplace_back(file_path.string() + " is not a mod.");
++            result.error_messages.emplace_back(path_text(file_path) + " is not a mod.");
+             std::filesystem::remove(target_write_path, ec);
+             return;
+         }
+@@ -128,14 +134,14 @@
+                 if (!mz_zip_reader_extract_to_callback(zip_archive, i, &zip_write_func, &output_stream, 0)) {
+                     output_stream.close();
+                     std::filesystem::remove(target_write_path, ec);
+-                    result.error_messages.emplace_back("Failed to install " + path.filename().string() + " to mod directory.");
++                    result.error_messages.emplace_back("Failed to install " + path_text(path.filename()) + " to mod directory.");
+                     continue;
+                 }
+ 
+                 output_stream.close();
+                 if (output_stream.bad()) {
+                     std::filesystem::remove(target_write_path, ec);
+-                    result.error_messages.emplace_back("Failed to install " + path.filename().string() + " to mod directory.");
++                    result.error_messages.emplace_back("Failed to install " + path_text(path.filename()) + " to mod directory.");
+                     continue;
+                 }
+ 
+@@ -143,7 +149,7 @@
+                 recomp::mods::ModOpenError open_error;
+                 std::unique_ptr<recomp::mods::ZipModFileHandle> extracted_file_handle = std::make_unique<recomp::mods::ZipModFileHandle>(target_write_path, open_error);
+                 if (open_error != recomp::mods::ModOpenError::Good) {
+-                    result.error_messages.emplace_back("Invalid mod (" + target_path.filename().string() + ") in " + path.filename().string() + ".");
++                    result.error_messages.emplace_back("Invalid mod (" + path_text(target_path.filename()) + ") in " + path_text(path.filename()) + ".");
+                     extracted_file_handle.reset();
+                     std::filesystem::remove(target_write_path, ec);
+                     continue;
+@@ -181,12 +187,12 @@
+                 bool skip_mod = false;
+                 if (recomp::mods::is_mod_deprecated(installation.mod_id, installation.mod_version)) {
+                     recomp::mods::DeprecationStatus deprecation_status = recomp::mods::get_mod_deprecation_status(installation.mod_id);
+-                    result.error_messages.emplace_back("Ignoring " + target_path.filename().string() + " for installation. " + recomp::mods::deprecation_status_to_message(deprecation_status));
++                    result.error_messages.emplace_back("Ignoring " + path_text(target_path.filename()) + " for installation. " + recomp::mods::deprecation_status_to_message(deprecation_status));
+                     skip_mod = true;
+                 }
+ 
+                 if (!exists) {
+-                    result.error_messages.emplace_back("Invalid mod (" + target_path.filename().string() + ") in " + path.filename().string() + ".");
++                    result.error_messages.emplace_back("Invalid mod (" + path_text(target_path.filename()) + ") in " + path_text(path.filename()) + ".");
+                     skip_mod = true;
+                 }
+ 
+@@ -223,21 +229,21 @@
+                 std::filesystem::path target_write_path = target_path.u8string() + NewExtension;
+                 std::ofstream output_stream(target_write_path, std::ios::binary);
+                 if (!output_stream.is_open()) {
+-                    result.error_messages.emplace_back("Failed to install " + path.filename().string() + " to mod directory.");
++                    result.error_messages.emplace_back("Failed to install " + path_text(path.filename()) + " to mod directory.");
+                     continue;
+                 }
+ 
+                 if (!mz_zip_reader_extract_to_callback(zip_archive, i, &zip_write_func, &output_stream, 0)) {
+                     output_stream.close();
+                     std::filesystem::remove(target_write_path, ec);
+-                    result.error_messages.emplace_back("Failed to install " + path.filename().string() + " to mod directory.");
++                    result.error_messages.emplace_back("Failed to install " + path_text(path.filename()) + " to mod directory.");
+                     continue;
+                 }
+ 
+                 output_stream.close();
+                 if (output_stream.bad()) {
+                     std::filesystem::remove(target_write_path, ec);
+-                    result.error_messages.emplace_back("Failed to install " + path.filename().string() + " to mod directory.");
++                    result.error_messages.emplace_back("Failed to install " + path_text(path.filename()) + " to mod directory.");
+                     continue;
+                 }
+ 
+@@ -267,7 +273,7 @@
+         }
+ 
+         if (!found_mod) {
+-            result.error_messages.emplace_back("No mods found in " + path.filename().string() + ".");
++            result.error_messages.emplace_back("No mods found in " + path_text(path.filename()) + ".");
+         }
+     }
+ 
+@@ -283,7 +289,7 @@
+             if (ec) {
+                 // If it fails, remove the new path.
+                 std::filesystem::remove(new_path, ec);
+-                error_messages.emplace_back("Unable to rename " + path.filename().string() + ".");
++                error_messages.emplace_back("Unable to rename " + path_text(path.filename()) + ".");
+                 return;
+             }
+         }
+@@ -294,7 +300,7 @@
+             // If it fails, remove the new path and also restore the temporary old path to the current path.
+             std::filesystem::remove(new_path, ec);
+             std::filesystem::rename(old_path, path, ec);
+-            error_messages.emplace_back("Unable to rename " + path.filename().string() + ".");
++            error_messages.emplace_back("Unable to rename " + path_text(path.filename()) + ".");
+             return;
+         }
+ 
+@@ -316,7 +322,7 @@
+             recomp::mods::ModOpenError open_error;
+             recomp::mods::ZipModFileHandle file_handle(path, open_error);
+             if (open_error != recomp::mods::ModOpenError::Good) {
+-                result.error_messages.emplace_back(path.filename().string() + " is not a valid zip or mod.");
++                result.error_messages.emplace_back(path_text(path.filename()) + " is not a valid zip or mod.");
+                 continue;
+             }
+ 

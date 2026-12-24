@@ -78,6 +78,11 @@
 ### Fixed
 - RT64 texture packs (`.rtz`) installed but never loaded or showed in the Mods
   tab. They now load, and can be turned on and off and reordered while playing.
+- Rice texture packs: a picture split into a color file (`_rgb.png`) and a
+  transparency file (`_a.png`) is put together. Either one was used alone.
+- Security: installing a mod zip could write files outside the `mods` folder. Only the file
+  names in the zip are used now, so zips with their mods in a folder install too.
+- Linux: Exit ended in a crash on systems without a D-Bus session.
 - A netplay session left every mod turned off afterwards.
 - Windows: a file in the mods folder whose name has characters outside the PC's
   language, such as Japanese on an English PC, could stop the game from starting.

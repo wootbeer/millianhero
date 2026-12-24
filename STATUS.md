@@ -340,3 +340,18 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   on), 0 of 1,331 frames differ, and mods.json keeps each player's choice.
 - Not tested: Windows (the file name fix especially), Android, the Install Mods button, a real pack.
   A Japanese pack name shows as empty boxes: the menu's font has no Japanese.
+
+## Rice textures in two files; mod installer names
+
+- `_rgb.png` and `_a.png` have the same key, so either was used, and a mask could be drawn as the
+  picture. rt64 0020 now uses a whole picture first, then the two together (within one folder); `_a`
+  alone is ignored. Compared on the file screen, old build and new, with made-up textures.
+- Empty, cut-off and junk pictures in a Rice or RT64 pack are skipped and the game's own drawn.
+- RecompFrontend 0032: the installer's messages use UTF-8 file names, as `string()` can throw on
+  Windows (not run on Windows).
+- RecompFrontend 0033: the installer joined a zip entry's whole name to the mods folder, so
+  `../../x.so` was written outside it (reproduced with a `.rtz`). Only the name after the last `/`, `\` or `:`
+  is used; two entries with one name are refused.
+- rt64 0034: `NFD_Quit()` aborts if `NFD_Init()` failed (Linux without a session bus).
+- Install Mods run on Linux with a stand-in for the desktop's file window: `.rtz`, `.nrm`, a Japanese
+  name, zips with folders, junk files, and names pointing outside. Not on Windows or Android.
