@@ -32,16 +32,23 @@ diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
  uint64_t ultramodern::deterministic_vi_count() {
      return deterministic_vis.load();
  }
-@@ -234,7 +244,7 @@
+@@ -234,7 +244,14 @@
  
      while (!exited) {
++        // The rate changed (a PAL game started from the launcher): the retraces so far counted at the new one,
++        // or the next would be due seconds from now.
++        static uint32_t last_rate = ultramodern::get_vi_rate();
++        if (const uint32_t rate = ultramodern::get_vi_rate(); rate != last_rate) {
++            total_vis = ultramodern::time_since_start() * (rate * ultramodern::get_speed_multiplier()) / 1000ms + 1;
++            last_rate = rate;
++        }
          // Determine the next VI time (more accurate than adding 16ms each VI interrupt)
 -        auto next = ultramodern::get_start() + (total_vis * 1000000us) / (60 * ultramodern::get_speed_multiplier());
 +        auto next = ultramodern::get_start() + (total_vis * 1000000us) / (ultramodern::get_vi_rate() * ultramodern::get_speed_multiplier());
          //if (next > std::chrono::high_resolution_clock::now()) {
          //    printf("Sleeping for %" PRIu64 " us to get from %" PRIu64 " us to %" PRIu64 " us \n",
          //        (next - std::chrono::high_resolution_clock::now()) / 1us,
-@@ -251,7 +261,7 @@
+@@ -251,7 +268,7 @@
          ultramodern::sleep_until(next);
          auto time_now = ultramodern::time_since_start();
          // Calculate how many VIs have passed
@@ -50,7 +57,7 @@ diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
          if (new_total_vis > total_vis + 1) {
              //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
          }
-@@ -318,7 +328,7 @@
+@@ -318,7 +335,7 @@
      uint64_t vis = ++deterministic_vis;
      // Signed: with the count's unsigned type in it, a retrace not yet due
      // came out far behind, and the game ran unpaced.

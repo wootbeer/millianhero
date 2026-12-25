@@ -171,6 +171,9 @@ namespace {
                     count = 0;
                 }
             }
+#if defined(__ANDROID__)
+            fs::remove(zip_path, ec); // the file picker's copy, in the app's storage
+#endif
             if (count == 0) {
                 printf("[BMH] texture pack: couldn't install %s: %s\n", name.c_str(), error.c_str());
                 finish("\"" + name + "\" couldn't be installed: " + error + ".");

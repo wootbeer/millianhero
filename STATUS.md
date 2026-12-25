@@ -376,6 +376,9 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
 - Checked: launcher with three versions, file screen, score and sound test, hacks (bombs, fire, gems),
   every map and scene from 0 to 187 for about 20 seconds each (188 and up aren't in the level table and
   crash in the USA version too), and netplay on maps 5 and 60 (0 of 783 and 0 of 832 frames differ).
+- Also: with the host on the USA ROM and the joiner on the European one, the joiner is told which ROM each has; co-op in 18
+  European stages, map 94 (a vehicle) among them. The retrace clock counts afresh when its rate
+  changes (0014), so starting from the launcher can't make it wait.
 
 ## Install Pack; Android loading screen and GPU drivers
 
