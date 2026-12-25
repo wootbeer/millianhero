@@ -399,3 +399,26 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   clear the screen to that color, and their picture is only 320 wide. Five overlays (six in the USA
   and European versions) now clear to black: "Side bars" in `bmh.*.toml`. Compared before and after;
   the pictures themselves are the same.
+
+## Bomb timing
+
+- Read from the running game's memory (objects 2 to 5, map 5), Linux software rendering. From the
+  button to the bomb being gone:
+
+  | Version | Frame rate setting | Thrown | Set on the ground |
+  |---|---|---|---|
+  | USA | Original | 0.80 s | 3.53 s |
+  | USA | Display (60) | 0.80 s | 3.54 s |
+  | USA | Manual, 240 | 0.80 s | 3.53 s |
+  | Japan | Original | 0.83 s | 3.53 s |
+  | Japan | Manual, 240 | 0.80 s | 3.54 s |
+  | Europe | Original | 0.96 s | 4.24 s |
+  | Europe | Manual, 240 | 0.96 s | 4.24 s |
+
+  USA at Manual, 120: 0.80 s thrown; not measured on the ground. Japan's 0.83 has two more updates
+  in the wind-up, before the bomb leaves the hand.
+- A set bomb is 212 updates: 12 to put it down and 200 of fuse. Europe's are the same updates at 50
+  a second.
+- The machine couldn't draw 240 a second: 60 to 90 pictures a second were shown in the stage, from
+  about 40 game pictures, so the in-between frames were on and the times held with drawing behind.
+  Not measured: a real 120 Hz or faster display, and Lossless Scaling.

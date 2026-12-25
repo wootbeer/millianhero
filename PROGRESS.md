@@ -43,16 +43,13 @@ and leave the game's own behaviour, look and balance alone.
 
 - Title screen and in-game, with a controller, in both versions; a test on
   real GPUs (Windows) by the owner.
-- Exact game timing. Found so far: the scheduler wakes the game on every
-  retrace (osViSetEvent with a count of 1, from func_80001CF0) and the game
-  runs one frame of logic per wake, with no frame delta, so it is never
-  faster than 60 updates a second; the runtime's retraces stay at 60 Hz
-  whatever the display's rate, and RT64 interpolates the frames in between.
-  Bomb fuses and other timers count those frames, so they last as many
-  frames as on the console. What differs is the N64's own slowdown in heavy
-  scenes, which isn't reproduced: how much each scene slows down has to be
-  measured on a real N64 first, and a guess would only be a different
-  wrong speed.
+- Game timing: done, measured (STATUS.md, "Bomb timing"). The scheduler wakes
+  the game on every retrace (osViSetEvent with a count of 1, from
+  func_80001CF0) and it runs one update per wake, with no frame delta. Drawing
+  is a separate step, left out while two pictures are still being drawn, so
+  slow drawing drops pictures and doesn't stretch a fuse. The retraces stay at
+  60 a second (50 for Europe) whatever the display's rate, and RT64 draws the
+  frames in between. The N64's slowdown isn't wanted (the owner's decision).
 - Level Select: done, Cheats tab, off by default, both versions. While the
   world map's overlay runs (func 80335DE4, 14C540 USA / 14E7F0 Japan), stages
   whose progress byte (0x80134808 USA, 0x801334D8 Japan) is 0, closed, read
