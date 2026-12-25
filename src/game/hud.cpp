@@ -30,6 +30,8 @@
 
 extern "C" void us_func_8006F570(uint8_t* rdram, recomp_context* ctx);
 extern "C" void us_func_8006F664(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_8006F580(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_8006F674(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_8006F650(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_8006F744(uint8_t* rdram, recomp_context* ctx);
 
@@ -42,16 +44,18 @@ namespace {
     };
     const Places us_places = { us_func_8006F570, us_func_8006F664, 0x80177A10 };
     const Places jp_places = { jp_func_8006F650, jp_func_8006F744, 0x801779F8 };
+    const Places eu_places = { eu_func_8006F580, eu_func_8006F674, 0x80177A10 };
 
     const Places* places() {
         switch (bmh::running_version()) {
             case bmh::Version::US: return &us_places;
             case bmh::Version::JP: return &jp_places;
+            case bmh::Version::EU: return &eu_places;
             default: return nullptr;
         }
     }
 
-    constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, both versions
+    constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, every version
 
     constexpr uint16_t kOriginLeft = 0x0;    // G_EX_ORIGIN_LEFT
     constexpr uint16_t kOriginRight = 0x400; // G_EX_ORIGIN_RIGHT

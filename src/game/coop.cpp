@@ -49,6 +49,17 @@ extern "C" void us_func_80088694(uint8_t* rdram, recomp_context* ctx); // the pl
 extern "C" void us_func_8001A928(uint8_t* rdram, recomp_context* ctx); // frees an object's model slots
 extern "C" void us_func_80021BCC(uint8_t* rdram, recomp_context* ctx); // the stage's collisions
 extern "C" void us_func_800239E4(uint8_t* rdram, recomp_context* ctx); // the player's damage and pickups
+extern "C" void eu_func_800879A4(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_80087C68(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_80087D80(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_800886A4(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_8001A928(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_80021BCC(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_800239E4(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_8007E464(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_8006E1C4(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_80069AE8(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_80088A98(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_80087A24(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_80087CE8(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_80087E00(uint8_t* rdram, recomp_context* ctx);
@@ -183,6 +194,22 @@ namespace {
         0x80165238,
     };
 
+    // Europe: the USA version's variables (all at the same addresses here), and its functions.
+    const Places eu_places = [] {
+        Places p = us_places;
+        p.update = eu_func_800879A4;
+        p.draw = eu_func_80087C68;
+        p.draw2 = eu_func_80087D80;
+        p.respawn = eu_func_800886A4;
+        p.free_object = eu_func_8001A928;
+        p.collide = eu_func_80021BCC;
+        p.damage = eu_func_800239E4;
+        p.bombs = eu_func_8007E464;
+        p.shadow = eu_func_8006E1C4;
+        p.clear = eu_func_80069AE8;
+        return p;
+    }();
+
     // The game's per-port controller arrays (UpdateControllers), the same in both.
     constexpr uint32_t cont_curr_button = 0x8016E290;   // u16[4]
     constexpr uint32_t cont_button_pressed = 0x8016E2B0;
@@ -201,6 +228,7 @@ namespace {
         switch (bmh::running_version()) {
             case bmh::Version::US: return &us_places;
             case bmh::Version::JP: return &jp_places;
+            case bmh::Version::EU: return &eu_places;
             default: return nullptr;
         }
     }
@@ -487,7 +515,7 @@ namespace {
         p2.status = Status::Live;
         p2.form = byte_at(rdram, at.form);
         log(beside_player1 ? "is back" : "joins");
-        if (bmh::debug_log_enabled() && &at == &us_places) {
+        if (bmh::debug_log_enabled() && &at != &jp_places) {
             std::fprintf(stderr, "[BMH COOP] after the join: player 1's bomb type %d, keys %d; player 2's bomb type %d; level %d, form %d\n",
                 byte_at(rdram, 0x80165250), byte_at(rdram, 0x80165242), *p2.state.at_addr(at, 0x80165250),
                 (int)read32(rdram, 0x8016E428), byte_at(rdram, 0x8016523E));
@@ -583,7 +611,7 @@ extern "C" void bmh_coop_player2_damage(uint8_t* rdram, void* vctx) {
     // The values a pickup changes, for the debug log: player 2's bomb and
     // fire power, health and special bomb, then the shared gems and lives.
     auto pickup_values = [&](std::array<int, 6>& v) {
-        const bool us = at == &us_places;
+        const bool us = at != &jp_places;
         v = { byte_at(rdram, at->bomb_power), byte_at(rdram, at->bomb_power + 1), byte_at(rdram, at->health),
             byte_at(rdram, us ? 0x80165250 : 0x80165243), byte_at(rdram, us ? 0x80165241 : 0x8016523B), byte_at(rdram, at->lives) };
     };
@@ -671,7 +699,7 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
         const char* v = std::getenv("BMH_DEBUG_DOWN");
         return v != nullptr ? std::atoi(v) : 0;
     }();
-    if (debug_down > 0 && p2.updates == debug_down && live() && at == &us_places) {
+    if (debug_down > 0 && p2.updates == debug_down && live() && at != &jp_places) {
         byte_at(rdram, 0x80165250) = 3;
         byte_at(rdram, 0x80165242) = 2;
         byte_at(rdram, at->lives) = 3;
@@ -689,10 +717,10 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
         }
         return ret;
     }();
-    if (debug_form.first > 0 && p2.updates == debug_form.first && at == &us_places) {
+    if (debug_form.first > 0 && p2.updates == debug_form.first && at != &jp_places) {
         log("sees player 1 change form (test)");
         ctx->r4 = debug_form.second;
-        us_func_80088A88(rdram, ctx);
+        (at == &eu_places ? eu_func_80088A98 : us_func_80088A88)(rdram, ctx);
     }
     if (takeover_requested.exchange(false) && live()) {
         take_over(rdram, ctx, *at);

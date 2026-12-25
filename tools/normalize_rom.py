@@ -27,6 +27,7 @@ N64_MAGIC = bytes.fromhex("40123780")
 KNOWN_ROMS = {
     "a36364b7e59351f7551ab351cb3b41ebc4be285b": "Bomberman Hero (USA) -> name it \"Bomberman Hero (USA).z64\"",
     "ae3f4f7c31ddbd14843d9beb932fc5aa21746211": "Bomberman Hero: Mirian Oujo o Sukue! (Japan) -> name it \"Bomberman Hero - Mirian Oujo o Sukue! (Japan).z64\"",
+    "ba1e6a4cc323a83d7c14573c9128ab9f9b60e5f2": "Bomberman Hero (Europe) -> name it \"Bomberman Hero (Europe).z64\"",
 }
 
 

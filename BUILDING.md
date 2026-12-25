@@ -5,6 +5,7 @@ You need your own copy of the game, any supported version (`syms/rom_info.md`):
 | Version | File name at the repo root |
 |---|---|
 | USA | `Bomberman Hero (USA).z64` |
+| Europe | `Bomberman Hero (Europe).z64` |
 | Japan (Mirian Oujo o Sukue!) | `Bomberman Hero - Mirian Oujo o Sukue! (Japan).z64` |
 
 Each version's code is recompiled from its own ROM, locally, and is never
@@ -40,8 +41,8 @@ sudo apt-get install cmake ninja-build libsdl2-dev libdbus-1-dev libvulkan-dev l
 ## 3. Put the ROMs in place
 
 Place each ROM at the repo root under the name in the table above. The
-recompilers read them from there (`bmh.us.toml`, `bmh.jp.toml`,
-`aspMain.*.toml`).
+recompilers read them from there (`bmh.us.toml`, `bmh.eu.toml`,
+`bmh.jp.toml`, `aspMain.*.toml`).
 
 They must be big-endian `.z64` (header bytes `80 37 12 40`). To convert a
 `.n64` or `.v64` dump, check it, and see which name it needs:
@@ -71,6 +72,7 @@ whose ROM you have.
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 cmake --build build --target N64RecompCLI -j$(nproc)
 ./build/N64Recomp bmh.us.toml
+./build/N64Recomp bmh.eu.toml
 ./build/N64Recomp bmh.jp.toml
 cmake -S . -B build    # again, now that RecompiledFuncs/ exists
 cmake --build build --target BombermanHeroRecompiled -j$(nproc)
@@ -87,6 +89,7 @@ $env:BMH_CLANGCL = "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\T
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$env:BMH_CLANGCL" -DCMAKE_CXX_COMPILER="$env:BMH_CLANGCL"
 cmake --build build --target N64RecompCLI
 .\build\N64Recomp.exe bmh.us.toml
+.\build\N64Recomp.exe bmh.eu.toml
 .\build\N64Recomp.exe bmh.jp.toml
 cmake -S . -B build
 cmake --build build --target BombermanHeroRecompiled
@@ -95,7 +98,7 @@ cmake --build build --target BombermanHeroRecompiled
 
 The game finds `assets/` in the working folder, next to the exe, or one folder
 up (so `build/BombermanHeroRecompiled` also starts on its own, e.g. by
-double-clicking). `--game us` or `--game jp` skips the launcher
+double-clicking). `--game us`, `eu` or `jp` skips the launcher
 (`--game bmh`: whichever is loaded).
 
 ## Package a release
@@ -135,7 +138,8 @@ python3 tools/run_spimdisasm.py "Bomberman Hero (USA).z64" syms/spimdisasm/us
 python3 tools/gen_syms_toml.py "Bomberman Hero (USA).z64" syms/spimdisasm/us syms/n64sym_us.txt BMHSyms/bmh.us.syms.toml
 ```
 
-and the same with the Japanese ROM, `jp` and `bmh.jp.syms.toml`. The code
+and the same with the other ROMs (`eu` and `bmh.eu.syms.toml`, `jp` and
+`bmh.jp.syms.toml`). The code
 segments are found from the game's own loader (`tools/segments.py`, which
 prints them when run on a ROM). `run_spimdisasm.py` skips segments whose
 `.csv` is already there; delete one to rescan it. `syms/n64sym_*.txt` are the
@@ -144,6 +148,9 @@ RAM image (`tools/ram_image.py`); they keep their names, so the runtime's own
 versions of them are used. Hand corrections go in the `OVERRIDES` table in
 `tools/gen_syms_toml.py`, and libultra functions n64sym misses in `EXTRA_NAMES`
 there (STATUS.md round 2 has why that matters).
+
+`tools/match_versions.py` lines up the code of two ROMs and says where an
+address of one is in the other; the European hooks were placed with it.
 
 ## Debugging
 

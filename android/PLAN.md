@@ -15,7 +15,7 @@ it on one (step 1 below).
   build stays unaffected (all Android code is behind `ANDROID` / `__ANDROID__` or
   `CMAKE_CROSSCOMPILING`).
 - **Ship the compiled game code in the APK**, like the Windows and Linux releases, for every
-  version generated on desktop (USA, Japan). The user supplies their own ROM; the APK
+  version generated on desktop (USA, Europe, Japan). The user supplies their own ROM; the APK
   contains no ROM data (the build checks).
 - **Android Studio workflow**: a second local checkout on that branch; open its `android/`
   folder, press Run (android/README.md).
@@ -77,12 +77,14 @@ at once, the menu opening mid-touch.
 | --- | --- |
 | Add to Steam (launcher) | hidden on Android |
 | Texture Packs, Open Folder | button hidden (app storage can't be opened by a file manager) |
-| Rice texture packs | compiled in; no way to put a pack in `texture_packs/` yet |
+| Rice texture packs | Install Pack (Graphics tab) unpacks a .zip, tested on Linux; the picker and Remove Packs untested on Android |
+| Custom GPU drivers (Graphics tab, GPU Driver) | from the owner's other ports, where it runs; untested here |
+| Loading screen | from the owner's other ports; untested here |
 | RT64 packs (.rtz, Mods tab, Install Mods) | registered with the mod loader (src/main/main.cpp), tested on Linux; the picker allows several files; untested on Android |
 | Screen Filter, Bloom, MSAA | to test |
 
 ## Progress
 
-- A debug APK (0.0.1, both versions) builds from a fresh clone by README.md's
+- A debug APK (0.0.1, every version) builds from a fresh clone by README.md's
   steps, on Linux: debug-signed, 16 KB aligned, no ROM in it. Not run on a
   device yet: that's step 1.

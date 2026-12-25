@@ -1,8 +1,8 @@
 // Command line options (README's "Command line"), handled before the runtime
 // starts. `--help` lists them; `--list-settings` lists every setting.
 //
-//   --game <jp|en|id>      straight into the game (the runtime's own --game,
-//                          with jp and en for the two ROMs)
+//   --game <us|jp|eu|id>      straight into the game (the runtime's own --game,
+//                          with us, jp and eu for the ROMs)
 //   --rom <file>           loads that ROM, as Load ROM does, and starts it
 //   --set <tab.setting=value>  changes a setting and saves it, as the menu
 //                          does (repeatable); the tab can be left out when
@@ -32,6 +32,7 @@
 #include "recompui/config.h"
 
 #include "bmh_command_line.h"
+#include "bmh_versions.h"
 
 extern std::vector<recomp::GameEntry> supported_games;
 
@@ -232,9 +233,9 @@ namespace {
         std::printf(
             "Bomberman Hero Recompiled\n"
             "\n"
-            "  --game <us|jp|bmh>       Start the game straight away: us the USA ROM, jp the\n"
-            "                           Japanese ROM, bmh whichever is loaded. Also the full IDs\n"
-            "                           bmh.n64.us.1.0 and bmh.n64.jp.1.0.\n"
+            "  --game <us|jp|eu|bmh>    Start the game straight away: us the USA ROM, jp the\n"
+            "                           Japanese one, eu the European one, bmh whichever is loaded.\n"
+            "                           Also the full IDs bmh.n64.us.1.0 (jp, eu).\n"
             "  --rom <file>             Load that ROM (as Load ROM does) and start it.\n"
             "  --set <tab.setting=value>\n"
             "                           Change a setting and save it, as the menu does. Repeat for\n"
@@ -277,6 +278,7 @@ namespace {
         const std::string n = lower(name);
         if (n == "us" || n == "usa" || n == "en" || n == "english") return "bmh.n64.us.1.0";
         if (n == "jp" || n == "japan" || n == "japanese" || n == "jpn") return "bmh.n64.jp.1.0";
+        if (n == "eu" || n == "europe" || n == "european" || n == "pal") return "bmh.n64.eu.1.0";
         if (n == "bmh") {
             // Whichever version's ROM is loaded, the USA one first.
             for (const recomp::GameEntry& entry : supported_games) {
@@ -382,7 +384,7 @@ std::vector<std::string> bmh::command_line::process(int argc, char** argv) {
             }
         }
         else if (arg == "--game") {
-            if (const char* g = next("a game (us, jp or bmh)")) game = game_alias(g);
+            if (const char* g = next("a game (us, jp, eu or bmh)")) game = game_alias(g);
         }
         else if (arg == "--rom") {
             if (const char* path = next("a ROM file")) {

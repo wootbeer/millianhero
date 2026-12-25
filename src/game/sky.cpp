@@ -26,14 +26,16 @@
 
 extern "C" void us_func_8006C428(uint8_t* rdram, recomp_context* ctx);
 extern "C" void us_func_8006CC5C(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_8006C438(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_func_8006CC6C(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_8006C508(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_func_8006CD3C(uint8_t* rdram, recomp_context* ctx);
 
 namespace {
     using GameFunc = void (*)(uint8_t*, recomp_context*);
 
-    constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, both versions
-    constexpr uint32_t kWavePhaseUs = 0x80177A14;     // f32, moved on by each wave draw
+    constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, every version
+    constexpr uint32_t kWavePhaseUs = 0x80177A14;     // f32, moved on by each wave draw (Europe too)
     constexpr uint32_t kWavePhaseJp = 0x801779D4;
     constexpr float kScreenWidth = 320.0f;
     // From one copy to the next: the scroll moves the start within 8 pixels.
@@ -97,7 +99,13 @@ extern "C" int bmh_sky_draw(uint8_t* rdram, void* ctx_ptr, int wave) {
     }
     recomp_context* ctx = (recomp_context*)ctx_ptr;
     const bool jp = bmh::running_version() == bmh::Version::JP;
-    const GameFunc draw = wave ? (jp ? jp_func_8006CD3C : us_func_8006CC5C) : (jp ? jp_func_8006C508 : us_func_8006C428);
+    GameFunc draw = wave ? us_func_8006CC5C : us_func_8006C428;
+    if (jp) {
+        draw = wave ? jp_func_8006CD3C : jp_func_8006C508;
+    }
+    else if (bmh::running_version() == bmh::Version::EU) {
+        draw = wave ? eu_func_8006CC6C : eu_func_8006C438;
+    }
     const float x = ctx->f12.fl;
     const float y = ctx->f14.fl;
     const float picture = (float)(((int)ctx->r6 - 80) * 4); // on screen

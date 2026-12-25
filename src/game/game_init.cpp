@@ -45,7 +45,7 @@ namespace {
     // retraces, so a script plays out the same however fast the game runs.
     uint64_t debug_ms() {
         if (ultramodern::is_deterministic()) {
-            return ultramodern::deterministic_vi_count() * 1000 / 60;
+            return ultramodern::deterministic_vi_count() * 1000 / ultramodern::get_vi_rate();
         }
         static const auto zero = std::chrono::steady_clock::now();
         return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - zero).count();

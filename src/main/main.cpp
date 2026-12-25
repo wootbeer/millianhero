@@ -525,7 +525,7 @@ static size_t get_frames_remaining() {
     }
     std::lock_guard<std::mutex> lock(audio_mutex);
     size_t queued_frames = SDL_GetQueuedAudioSize(audio_device) / (audio_channels * sizeof(float));
-    size_t headroom_frames = game_frequency / 60 * audio_headroom_vis;
+    size_t headroom_frames = game_frequency / ultramodern::get_vi_rate() * audio_headroom_vis;
     return queued_frames > headroom_frames ? queued_frames - headroom_frames : 0;
 }
 
@@ -758,6 +758,22 @@ std::vector<recomp::GameEntry> supported_games = {
         .register_code = bmh::jp::register_code,
         .on_init_callback = bmh::on_game_init,
     },
+    {
+        .rom_hash = 0x38159eae2fe46910ULL,
+        .internal_name = "BOMBERMAN HERO",
+        .display_name = "Bomberman Hero (Europe)",
+        .game_id = u8"bmh.n64.eu.1.0",
+        .mod_game_id = "bmh_eu",
+        .save_type = recomp::SaveType::Eep4k,
+        .thumbnail_bytes = {},
+        .is_enabled = true,
+        .decompression_routine = nullptr,
+        .has_compressed_code = false,
+        .entrypoint_address = (gpr)(int32_t)0x80000400u,
+        .entrypoint = bmh_eu_entrypoint,
+        .register_code = bmh::eu::register_code,
+        .on_init_callback = bmh::on_game_init,
+    },
 };
 
 // Uncaught C++ exceptions end in std::terminate, which aborts without flushing
@@ -807,6 +823,7 @@ static void start_quit_watchdog() {
 #if defined(__ANDROID__)
         // A quit, not a crash: no "closed unexpectedly" at the next start (LogFiles.java).
         std::remove("running");
+        bmh::android::gpu_driver_ran();
 #endif
         std::this_thread::sleep_for(std::chrono::seconds(3));
         bmh::restart::relaunch_if_requested();
@@ -898,6 +915,9 @@ int main(int argc, char** argv) {
     bmh::online_menu::create_netplay_tab(); // shown in a session
     recompui::config::finalize();
     plume::deviceLostCallback = on_graphics_device_lost;
+#if defined(__ANDROID__)
+    bmh::android::load_gpu_driver();
+#endif
     bmh::chat::update_profiles(recomp::get_config_path());
     // Settings from the command line, --rom and --game's short names (src/main/command_line.cpp).
     std::vector<std::string> runtime_args = bmh::command_line::process(argc, argv);
@@ -982,7 +1002,7 @@ int main(int argc, char** argv) {
     bmh::netplay::set_rom(""); // the USA ROM unless --game says otherwise
     for (size_t i = 0; i + 1 < runtime_args.size(); i++) {
         if (runtime_args[i] == "--game") {
-            bmh::netplay::set_rom(runtime_args[i + 1] == std::string(reinterpret_cast<const char*>(supported_games[1].game_id.c_str())) ? "JP" : "");
+            bmh::netplay::set_rom(bmh::version_of_id(runtime_args[i + 1]).tag);
         }
     }
     bmh::netplay::start((version_string + " " + BMH_BUILD_ID).c_str());

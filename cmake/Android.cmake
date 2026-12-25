@@ -48,6 +48,19 @@ set(BUILD_SHARED_LIBS OFF)
 FetchContent_MakeAvailable(freetype)
 unset(BUILD_SHARED_LIBS)
 
+# libadrenotools (BSD-2-Clause, licenses/libadrenotools.txt): loads a custom Vulkan driver (Turnip
+# on Snapdragon) in place of the system's (src/android/android_gpu.cpp). Its submodule
+# liblinkernsbypass comes at the commit this one pins. Its hook libraries (hook_impl, main_hook) go
+# in the APK unpacked (android/app/build.gradle.kts).
+FetchContent_Declare(adrenotools
+    GIT_REPOSITORY https://github.com/bylaws/libadrenotools.git
+    GIT_TAG 8fae8ce254dfc1344527e05301e43f37dea2df80
+    GIT_SUBMODULES lib/linkernsbypass
+)
+set(BUILD_SHARED_LIBS OFF)
+FetchContent_MakeAvailable(adrenotools)
+unset(BUILD_SHARED_LIBS)
+
 # nativefiledialog-extended has no Android backend; rt64 takes this nfd instead of building its own.
 add_library(nfd STATIC "${CMAKE_SOURCE_DIR}/src/android/nfd_android.cpp")
 target_include_directories(nfd PUBLIC "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/nativefiledialog-extended/src/include")

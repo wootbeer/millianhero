@@ -31,7 +31,7 @@ before starting.
   (or `CMAKE_CROSSCOMPILING`), so the desktop build is unaffected.
 - Never commit the owner's real name, a keystore, passwords or any other key material.
 - No ROM data or generated game code (`RecompiledFuncs/`, `rsp/`) in the repo.
-- Every supported version (USA, Japan) is its own recompile: a change to one version's hooks
+- Every supported version (USA, Europe, Japan) is its own recompile: a change to one version's hooks
   needs the same change, at that version's addresses, in the others.
 - Other Bomberman Hero projects may be used as references to check findings, but no code or
   data is copied from them and they aren't credited.

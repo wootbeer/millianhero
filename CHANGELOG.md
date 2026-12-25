@@ -3,6 +3,16 @@
 ## [Unreleased]
 
 ### Added
+- The European version, from its own ROM, with everything the USA version has:
+  cheats, hacks, co-op, netplay (tagged EU in the public games) and the
+  widescreen HUD and sky. It runs at 50 frames a second, as on a European N64.
+- Graphics tab, Texture Packs: Install Pack adds a Rice pack from a .zip, on
+  Android too, where there was no way to add one (Remove Packs takes them away).
+- Android: a loading screen between Start Game and the first picture, showing
+  what the game is waiting for. Not tried on a device yet.
+- Android: GPU Driver (Graphics tab), to use a custom driver such as Turnip on
+  Snapdragon devices. If a driver doesn't start, the phone's own is used again.
+  Not tried on a device yet.
 - General tab: English Text (Japanese Version), off by default. The Japanese
   version with the USA version's English text, read from your own USA ROM, so
   both ROMs must be installed. Netplay takes the host's setting.

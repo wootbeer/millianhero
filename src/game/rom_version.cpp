@@ -21,6 +21,7 @@ namespace {
     constexpr Release releases[] = {
         { u8"bmh.n64.us.1.0", "NBDE", 0, 0x4446FDD6, 0xE3788208 },
         { u8"bmh.n64.jp.1.0", "NBDJ", 0, 0x67FF12CC, 0x76BF0212 },
+        { u8"bmh.n64.eu.1.0", "NBDP", 0, 0xD85C4E29, 0x88E276AF },
     };
 
     uint32_t read_be32(const std::vector<uint8_t>& rom, size_t offset) {

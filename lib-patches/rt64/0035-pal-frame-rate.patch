@@ -1,0 +1,13 @@
+diff --git a/src/hle/rt64_vi.cpp b/src/hle/rt64_vi.cpp
+--- a/src/hle/rt64_vi.cpp
++++ b/src/hle/rt64_vi.cpp
+@@ -169,7 +169,8 @@
+         // shown, the time the frame being interpolated covers.
+         const uint32_t latest = factors[factorCursor];
+         if (latest != 0) {
+-            const uint32_t FullRate = 60; // TODO: PAL support.
++            // PAL modes have 625 half lines a retrace, 50 times a second; NTSC and MPAL about 525, 60 times.
++            const uint32_t FullRate = (top().vi.vSync > 575) ? 50 : 60;
+             return FullRate / latest;
+         }
+         else {

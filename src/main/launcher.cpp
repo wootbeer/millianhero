@@ -35,6 +35,7 @@ namespace {
     const RomChoice rom_choices[] = {
         { 0, "USA" },
         { 1, "Japan" },
+        { 2, "Europe" },
     };
 
     void build_menu(recompui::LauncherMenu* menu);
@@ -219,7 +220,7 @@ namespace {
             if (right_game_wrong_version) {
                 recompui::message_box(
                     "This ROM is Bomberman Hero, but not a supported version or dump of it.\n"
-                    "Supported: the USA release and the Japanese release (Bomberman Hero: Mirian Oujo o Sukue!), "
+                    "Supported: the USA, European and Japanese (Mirian Oujo o Sukue!) releases, "
                     "as unmodified dumps.");
             }
             else {

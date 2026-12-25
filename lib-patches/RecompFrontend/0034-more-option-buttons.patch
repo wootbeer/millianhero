@@ -1,0 +1,56 @@
+More than one button under an option (add_more_option_button), below the first
+(add_option_button): the Texture Packs option has Open Folder and Install Pack, and Android's GPU
+Driver option Install Driver and Remove Driver.
+
+--- a/recompui/include/recompui/config.h
++++ b/recompui/include/recompui/config.h
+@@ -168,6 +168,9 @@
+             std::function<void()> callback;
+         };
+         const OptionButton *get_option_button(const std::string &option_id);
++        // Another button under the same option, below the first.
++        void add_more_option_button(const std::string &option_id, const std::string &label, std::function<void()> callback);
++        const std::vector<OptionButton> *get_more_option_buttons(const std::string &option_id);
+ 
+         // Internal use only.
+         void init_modal();
+--- a/recompui/src/config/ui_config.cpp
++++ b/recompui/src/config/ui_config.cpp
+@@ -49,6 +49,17 @@
+     const config::OptionButton *config::get_option_button(const std::string &option_id) {
+         auto it = option_buttons.find(option_id);
+         return it != option_buttons.end() ? &it->second : nullptr;
++    }
++
++    static std::unordered_map<std::string, std::vector<config::OptionButton>> more_option_buttons;
++
++    void config::add_more_option_button(const std::string &option_id, const std::string &label, std::function<void()> callback) {
++        more_option_buttons[option_id].push_back(OptionButton{ label, std::move(callback) });
++    }
++
++    const std::vector<config::OptionButton> *config::get_more_option_buttons(const std::string &option_id) {
++        auto it = more_option_buttons.find(option_id);
++        return it != more_option_buttons.end() ? &it->second : nullptr;
+     }
+ 
+     static recomp::config::Config *get_config_ptr(const std::string &id) {
+--- a/recompui/src/config/ui_config_page_options_menu.cpp
++++ b/recompui/src/config/ui_config_page_options_menu.cpp
+@@ -259,6 +259,17 @@
+                 // Greyed out with its option.
+                 button->set_enabled(!config->is_config_option_disabled(i));
+             }
++            // And any more (config::add_more_option_button), below it.
++            if (const std::vector<config::OptionButton> *more = config::get_more_option_buttons(config_option.id)) {
++                for (const config::OptionButton &more_button : *more) {
++                    Button *button = context.create_element<Button>(body_left_scroll, more_button.label, ButtonStyle::Secondary, ButtonSize::Small);
++                    button->set_width(240.0f);
++                    button->set_margin_bottom(16.0f);
++                    button->set_enabled(!config->is_config_option_disabled(i));
++                    std::function<void()> callback = more_button.callback;
++                    button->add_pressed_callback([callback]() { callback(); });
++                }
++            }
+         }
+     }
+ }

@@ -91,6 +91,7 @@ static constexpr socket_t kNoSocket = -1;
 #include "bmh_pak.h"
 #include "bmh_upnp.h"
 #include "bmh_netplay.h"
+#include "bmh_versions.h"
 #include "bmh_online_menu.h"
 #include "ultramodern/ultramodern.hpp"
 
@@ -182,7 +183,7 @@ namespace {
     uint32_t game_version = 0; // a hash of the version string
     std::string version_label;  // "0.1.7 (1a2b3c4)", told to a player on another one
     std::string base_version;   // "0.1.7 1a2b3c4d5e6f" (main.cpp)
-    std::string rom_tag;        // "" for the USA ROM, "JP" for the Japanese one
+    std::string rom_tag;        // "" for the USA ROM, "JP" or "EU" (bmh_versions.h)
     std::string version_note;   // the host: someone on another version tried to join
     bool reported_version = false;
     int local = 0;
@@ -230,9 +231,13 @@ namespace {
     std::shared_ptr<Getting> getting;
     bool host_public = false;      // the host: listed for anyone (the service's /list)
     std::string host_name;         // its lobby's name there
-    // The public games being asked for: this ROM's build, then the other
-    // ROM's (the service lists a build's alone), shown marked USA or JP.
-    std::shared_ptr<Asking> listing, listing_other;
+    // The public games being asked for: this ROM's build, then the others'
+    // (the service lists a build's alone), shown marked USA, JP or EU.
+    struct Listing {
+        std::string rom_tag;
+        std::shared_ptr<Asking> job;
+    };
+    std::vector<Listing> listings;
     std::vector<bmh::netplay::PublicGame> public_list;
     bmh::netplay::ListState list_state = bmh::netplay::ListState::Idle;
     std::string code;              // the host's, once got
@@ -584,12 +589,12 @@ namespace {
 
     // What a joiner is told when the host is on another version.
     std::string version_clash_text(const std::string& host_label) {
-        // The same Bomberman Hero Recompiled with the other ROM (USA or Japan).
-        bool host_jp = host_label.size() > 3 && host_label.compare(host_label.size() - 3, 3, " JP") == 0;
-        bool here_jp = !rom_tag.empty();
-        if (host_jp != here_jp) {
-            return std::string("The host plays the ") + (host_jp ? "Japanese" : "USA") + " ROM and you have the " +
-                (here_jp ? "Japanese" : "USA") + " one loaded. Everyone needs the same ROM: load it with Change ROM, or start with --rom.";
+        // The same Bomberman Hero Recompiled with another ROM (USA, Japan or Europe).
+        const size_t space = host_label.rfind(' ');
+        const bmh::VersionInfo& host = bmh::version_of_tag(space == std::string::npos ? "" : host_label.substr(space + 1));
+        const bmh::VersionInfo& here = bmh::version_of_tag(rom_tag);
+        if (host.version != here.version) {
+            return std::string("The host plays the ") + host.name + " ROM and you have the " + here.name + " one loaded. Everyone needs the same ROM: load it with Change ROM, or start with --rom.";
         }
         return "The host has Bomberman Hero Recompiled " + host_label + "; you have " + version_label + ". Everyone needs the same one: "
             "whoever has the older one can get the latest at github.com/wootbeer/millianhero/releases.";
@@ -1795,7 +1800,7 @@ namespace {
 void bmh::netplay::set_rom(const char* tag) {
     rom_tag = tag;
     // The host's save is this ROM's file.
-    bmh::pak::set_game_id(rom_tag.empty() ? "bmh.n64.us.1.0" : "bmh.n64.jp.1.0");
+    bmh::pak::set_game_id(bmh::version_of_tag(rom_tag).game_id);
     if (!base_version.empty()) {
         apply_version();
     }
@@ -1918,13 +1923,18 @@ void bmh::netplay::set_public(bool listed, const std::string& name) {
 }
 
 void bmh::netplay::refresh_public_games() {
-    if (matchmaker().empty() || listing != nullptr || listing_other != nullptr) {
+    if (matchmaker().empty() || !listings.empty()) {
         return;
     }
-    char other[16];
-    std::snprintf(other, sizeof(other), "%08x", version_for(rom_tag.empty() ? "JP" : ""));
-    listing = ask(matchmaker() + "/list?v=" + version_text());
-    listing_other = ask(matchmaker() + "/list?v=" + other);
+    // This ROM's games first.
+    listings.push_back({ rom_tag, ask(matchmaker() + "/list?v=" + version_text()) });
+    for (const bmh::VersionInfo& v : bmh::version_infos) {
+        if (rom_tag != v.tag) {
+            char other[16];
+            std::snprintf(other, sizeof(other), "%08x", version_for(v.tag));
+            listings.push_back({ v.tag, ask(matchmaker() + "/list?v=" + other) });
+        }
+    }
     list_state = ListState::Loading;
 }
 
@@ -1935,12 +1945,13 @@ bmh::netplay::ListState bmh::netplay::public_games(std::vector<PublicGame>& game
         std::lock_guard lock{ job->mutex };
         return job->done;
     };
-    if (listing != nullptr && listing_other != nullptr && finished(listing) && finished(listing_other)) {
-        bool jp_here = !rom_tag.empty();
+    if (!listings.empty() && std::all_of(listings.begin(), listings.end(), [&](const Listing& l) { return finished(l.job); })) {
         public_list.clear();
-        list_state = listing->ok || listing_other->ok ? ListState::Done : ListState::Failed;
-        // This ROM's games first.
-        for (const auto& [job, jp] : { std::pair{ listing, jp_here }, std::pair{ listing_other, !jp_here } }) {
+        list_state = ListState::Failed;
+        for (const auto& [tag, job] : listings) {
+            if (job->ok) {
+                list_state = ListState::Done;
+            }
             std::string body = job->ok ? job->body : "";
             size_t start = 0;
             while (start < body.size() && public_list.size() < 20) {
@@ -1959,14 +1970,14 @@ bmh::netplay::ListState bmh::netplay::public_games(std::vector<PublicGame>& game
                         game.name.push_back(c);
                     }
                 }
-                game.jp = jp;
-                game.same_rom = jp == jp_here;
+                game.rom_tag = tag;
+                game.same_rom = tag == rom_tag;
                 if (looks_like_code(game.code) && game.players >= 1 && game.players < kSessionPlayers) {
                     public_list.push_back(game);
                 }
             }
         }
-        listing = listing_other = nullptr;
+        listings.clear();
     }
     games = public_list;
     return list_state;

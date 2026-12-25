@@ -109,7 +109,22 @@ EXTRA_NAMES = {
         0x80042734: "__osSiRelAccess",
         0x80032070: "osViGetNextFramebuffer",
     },
-    "eu": {},
+    "eu": {
+        0x8003A250: "osMotorStart",
+        0x80045AB0: "osDestroyThread",
+        0x80031C58: "viMgrMain",
+        0x80042850: "__osSiGetAccess",
+        0x8003B6F0: "__osPiGetAccess",
+        0x8003A3F0: "_MakeMotorData",
+        0x8004394C: "__osPackRamReadData",
+        0x80044724: "__osPackRamWriteData",
+        0x800392B0: "__osPfsGetNextPage",
+        0x800459BC: "__osLeoResume",
+        0x80039F70: "osEepromLongRead",
+        0x8003B734: "__osPiRelAccess",
+        0x80042894: "__osSiRelAccess",
+        0x80032230: "osViGetNextFramebuffer",
+    },
 }
 
 

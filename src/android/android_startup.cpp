@@ -192,6 +192,7 @@ namespace {
         switch (event->type) {
             case SDL_APP_DIDENTERBACKGROUND:
                 set_background(true);
+                bmh::android::gpu_driver_ran();
                 break;
             case SDL_APP_WILLENTERFOREGROUND:
             case SDL_APP_DIDENTERFOREGROUND:

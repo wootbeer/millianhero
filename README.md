@@ -10,24 +10,26 @@ with [RT64](https://github.com/rt64/rt64) for rendering.
 Unofficial, and not affiliated with the rights holders. **No game data is
 included.** You need your own dump of the game to build or play this.
 
-**Status: early work.** Both versions recompile and build; the game hasn't
-been played through on it yet. See [STATUS.md](STATUS.md).
+**Status:** playable, before its first release. Every stage and scene loads and
+runs in tests, but nobody has played it from start to finish on this port yet.
+The Windows and Android builds need more testing on real devices. See
+[PROGRESS.md](PROGRESS.md).
 
 ## Features
-- Every release of the game, from its own ROM: the USA version and the
-  Japanese one (Mirian Oujo o Sukue!). One install plays any of them.
+- Every release of the game, from its own ROM: the USA version, the European
+  one and the Japanese one (Mirian Oujo o Sukue!). One install plays any of them.
 - Windows, Linux and Android.
-- High resolutions and framerates above 30 fps, with the game's own timing
-  kept (planned: STATUS.md).
+- High resolutions and framerates above the game's own, with its own timing
+  kept.
 - Controller, fully remappable, and keyboard.
 - Texture packs: RT64 packs and Rice packs made for emulators.
 - CRT, Scanlines and LCD screen filters, and bloom.
-- Cheats and Hacks tabs: the game's unlocks, and GameShark codes for both
-  versions.
+- Cheats and Hacks tabs: the game's unlocks, and GameShark codes for every
+  version.
 - Co-op: a second Bomberman on a second controller, with shared or separate
   health, and a color for each player (Co-op tab).
 - Netplay: co-op online (Netplay in the launcher). Host or join by a join
-  code, the public games list (tagged USA or JP) or an address. The host is
+  code, the public games list (tagged USA, JP or EU) or an address. The host is
   player 1 and has the camera; if the host leaves, the other player takes it
   over. The session plays with the host's settings and save. Chat with T.
 - The HUD at the screen's edges in widescreen, and the sky all the way across.
@@ -38,7 +40,8 @@ been played through on it yet. See [STATUS.md](STATUS.md).
 - Command line options to start straight into the game, load a ROM or change
   any setting (see Command line).
 - Android: plays with a controller or a handheld's own controls, and
-  on-screen buttons.
+  on-screen buttons. Snapdragon devices can use a custom GPU driver such as
+  Turnip (Graphics tab, GPU Driver).
 
 The Japanese version can play with the USA version's English text (General tab,
 English Text), if both ROMs are installed.
@@ -49,10 +52,13 @@ You need your own data file, any supported version:
 | ROM | SHA-1 (`.z64`) |
 |---|---|
 | Bomberman Hero (USA) | `a36364b7e59351f7551ab351cb3b41ebc4be285b` |
+| Bomberman Hero (Europe) | `ba1e6a4cc323a83d7c14573c9128ab9f9b60e5f2` |
 | Bomberman Hero: Mirian Oujo o Sukue! (Japan) | `ae3f4f7c31ddbd14843d9beb932fc5aa21746211` |
 
-`.z64`, `.n64` and `.v64` dumps all work. The European version isn't
-supported yet.
+`.z64`, `.n64` and `.v64` dumps all work.
+
+The European version is the USA one made for 50 Hz TVs, so it runs 5/6 as fast,
+as it does on a European N64. For the full speed, play the USA version.
 
 Start the game, pick **Load ROM** and select your file. It only has to be
 done once. You can keep one ROM of each version, each with its own saves, and
@@ -71,11 +77,11 @@ No release yet. Once there is one, it'll be on the
 
 | Option | What it does |
 |---|---|
-| `--game us`, `--game jp` | Start the USA or Japanese version straight away (`--game bmh`: whichever is loaded). |
+| `--game us`, `--game eu`, `--game jp` | Start the USA, European or Japanese version straight away (`--game bmh`: whichever is loaded). |
 | `--rom <file>` | Load that ROM, as **Load ROM** does, and start it. |
 | `--set <tab.setting=value>` | Change a setting and save it, as the menu does. Repeat for more. The tab can be left out when only one tab has the setting. |
 | `--fullscreen`, `--windowed` | The window mode. |
-| `--netplay` | Open the Netplay screen once the launcher is up. With `--game us` or `--game jp`, for that version (`--host` and `--join` too). |
+| `--netplay` | Open the Netplay screen once the launcher is up. With `--game us`, `eu` or `jp`, for that version (`--host` and `--join` too). |
 | `--host` | Host a netplay game at once. |
 | `--join <code>` | Join a netplay game by its join code (or `address:port`). |
 | `--list-settings` | List every setting, its values and its current value. |
@@ -98,15 +104,16 @@ the settings. The on-screen buttons are set on the **Touch** tab.
 - **RT64 packs** (`.rtz`): install them from the Mods tab. They can be turned on
   and off, and dragged into another order, while the game runs; the higher one
   in the list wins. Like other mods, they're off during netplay.
-- **Rice packs** (emulator `hires_texture` packs): put the pack's folder in the
-  `texture_packs` folder. Graphics > Texture Packs > **Open Folder** opens it.
-  Texture Packs can be turned off there too, before the game starts.
+- **Rice packs** (emulator `hires_texture` packs): Graphics > Texture Packs >
+  **Install Pack** adds one from a `.zip`. On a PC you can also put the pack's
+  folder in the `texture_packs` folder yourself (**Open Folder**); on Android,
+  **Remove Packs** takes the installed ones away. Texture Packs can be turned off there too, before the game starts.
 
 If both kinds of pack replace the same texture, the RT64 one is used.
 
 ## Mods
 Install mods from the Mods tab. Each version has its own code, so a mod is
-made for one version (mod game IDs `bmh_us`, `bmh_jp`).
+made for one version (mod game IDs `bmh_us`, `bmh_eu`, `bmh_jp`).
 
 ## Issues
 - Please see the "Issues" section in GitHub. Screenshots or a short video
@@ -126,6 +133,8 @@ Android.
 - [RT64](https://github.com/rt64/rt64) by Dario and contributors, the renderer
 - [RecompFrontend](https://github.com/N64Recomp/RecompFrontend) by the N64Recomp
   contributors, the launcher and input layer
+- [libadrenotools](https://github.com/bylaws/libadrenotools) by bylaws, which
+  loads custom GPU drivers on Android
 - The CRT filter is based on Timothy Lottes' CRT shader, and the LCD filter on
   LCD3x by Gigaherz (both public domain)
 - The Rice texture pack hashing follows RT64's texture_hasher, based on

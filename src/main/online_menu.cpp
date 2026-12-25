@@ -25,6 +25,7 @@
 #include "elements/ui_modal.h"
 #include "elements/ui_text_input.h"
 #include "bmh_chat.h"
+#include "bmh_versions.h"
 #include "bmh_config.h"
 #include "bmh_netplay.h"
 #include "bmh_online_menu.h"
@@ -360,7 +361,7 @@ namespace {
 
     // The ROM this player loaded: netplay only joins games on the same one.
     std::string rom_text() {
-        return std::string(game_id.begin(), game_id.end()) == "bmh.n64.jp.1.0" ? "Japanese ROM" : "USA ROM";
+        return std::string(bmh::version_of_id(std::string(game_id.begin(), game_id.end())).name) + " ROM";
     }
 
     Label* text_label(ContextId context, Element* parent, const std::string& text, float size, theme::color color = theme::color::Text) {
@@ -592,8 +593,8 @@ namespace {
 
 void bmh::online_menu::open(const std::u8string& id) {
     game_id = id;
-    // The ROM is part of the version players must share (USA or Japanese).
-    bmh::netplay::set_rom(std::string(game_id.begin(), game_id.end()) == "bmh.n64.jp.1.0" ? "JP" : "");
+    // The ROM is part of the version players must share.
+    bmh::netplay::set_rom(bmh::version_of_id(std::string(game_id.begin(), game_id.end())).tag);
     if (!recomp::is_rom_valid(game_id)) {
         recompui::open_info_prompt("Netplay", "Load the game's ROM first (Load ROM).", "OK", nullptr);
         return;
@@ -654,7 +655,7 @@ namespace {
         size_t first = list_page * kListShown;
         std::string key = note + "#" + std::to_string(list_page);
         for (const auto& g : games) {
-            key += "|" + g.code + g.name + std::to_string(g.players) + (g.jp ? "J" : "U");
+            key += "|" + g.code + g.name + std::to_string(g.players) + "/" + g.rom_tag;
         }
         if (key == shown_list) {
             return;
@@ -669,8 +670,8 @@ namespace {
                     list_codes[i] = g.code;
                     // Which ROM the host plays: the other one's can't be joined
                     // without Change ROM (joining says so).
-                    list_buttons[i]->set_text(g.name + "  (" + std::to_string(g.players) + "/2)  " + (g.jp ? "JP" : "USA") +
-                        (g.same_rom ? "" : " - needs the " + std::string(g.jp ? "Japanese" : "USA") + " ROM"));
+                    list_buttons[i]->set_text(g.name + "  (" + std::to_string(g.players) + "/2)  " + bmh::version_of_tag(g.rom_tag).list_name +
+                        (g.same_rom ? "" : " - needs the " + std::string(bmh::version_of_tag(g.rom_tag).name) + " ROM"));
                     list_buttons[i]->set_display(Display::Flex);
                 }
                 else {

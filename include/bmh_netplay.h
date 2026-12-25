@@ -15,7 +15,7 @@ namespace bmh::netplay {
     // players must have the same build), and BMH_NETPLAY if it's set (the
     // joiner waits for the host's answer then).
     void start(const char* version);
-    // Which ROM the launcher starts ("" USA, "JP"): part of the version, so
+    // Which ROM the launcher starts ("" USA, "JP", "EU"): part of the version, so
     // players on different ROMs don't play together.
     void set_rom(const char* tag);
     // The session has started: the game plays online.
@@ -51,7 +51,7 @@ namespace bmh::netplay {
         std::string code;
         int players; // in it now (1 to 3: full ones aren't listed)
         std::string name;
-        bool jp = false;      // the host plays the Japanese ROM (else the USA one)
+        std::string rom_tag;  // which ROM the host plays (bmh_versions.h; "" is the USA one)
         bool same_rom = true; // the ROM loaded here: joinable (else the join says to Change ROM)
     };
     enum class ListState { Idle, Loading, Done, Failed };

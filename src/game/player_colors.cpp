@@ -49,7 +49,7 @@ namespace {
     };
     constexpr size_t kCustom = sizeof(kColors) / sizeof(kColors[0]) - 1;
 
-    constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, both versions
+    constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, every version
 
     uint32_t read32(uint8_t* rdram, uint32_t addr) { return *(uint32_t*)&rdram[(addr & 0x7FFFFF)]; }
     void write32(uint8_t* rdram, uint32_t addr, uint32_t v) { *(uint32_t*)&rdram[(addr & 0x7FFFFF)] = v; }

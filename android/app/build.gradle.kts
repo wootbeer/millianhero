@@ -117,11 +117,14 @@ android {
                 jniLibs.directories.add(validationLayerDir.get().asFile.path)
             }
         }
-        // The GPU debug-layer loader looks for the layer as a file in the app's library folder.
-        packaging {
-            jniLibs {
-                useLegacyPackaging = true
-            }
+    }
+
+    // Native libraries as files in the app's library folder, not read from inside the APK:
+    // libadrenotools loads its hooks (libhook_impl.so, libmain_hook.so) from there for a custom
+    // GPU driver, and the GPU debug-layer loader looks for the validation layer there.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 }
@@ -247,6 +250,7 @@ val licenseNotices = linkedMapOf(
     "FreeType" to "lib/RecompFrontend/recompui/lib/freetype-windows-binaries/LICENSE.TXT",
     "GamepadMotionHelpers" to "lib/RecompFrontend/lib/GamepadMotionHelpers/LICENSE",
     "SlotMap" to "lib/SlotMap/README.md",
+    "libadrenotools" to "licenses/libadrenotools.txt",
     "SDL2" to "licenses/SDL2.txt",
     "SDL_GameControllerDB" to "licenses/SDL_GameControllerDB.txt",
 )

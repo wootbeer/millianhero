@@ -1,0 +1,296 @@
+# N64Recomp config for Bomberman Hero (Europe).
+# See bmh.us.toml; the same hooks, at this version's addresses. The code is the
+# USA version's but for one check (STATUS.md), so tools/match_versions.py found
+# them all.
+
+[input]
+entrypoint = 0x80000400
+output_func_path = "RecompiledFuncs/eu"
+rom_file_path = "Bomberman Hero (Europe).z64"
+symbols_file_path = "BMHSyms/bmh.eu.syms.toml"
+
+[patches]
+
+# --- Code segments ----------------------------------------------------------
+# The game's loader (rom, ram, size) copies in 0x4000-byte DMAs, too small for
+# the runtime to see a code section being loaded. Register it once the copy is
+# done (src/game/overlay_loader.cpp). 0x800007BC is right after the copy loop;
+# the arguments are still in the loader's stack frame.
+# --- Scene ends ---------------------------------------------------------------
+# eu_func_80000964 runs a scene until its countdown (sp+0x28, in t5 here) is 0: 16 retraces after
+# the last frame, in which the console has long drawn everything. A frame still being drawn then
+# was counted by the next scene: too many at once in its two buffers, and frames lost. It goes on
+# until this scene's own frames are done (sp+0x30: 2, plus those still out).
+[[patches.hook]]
+func = "eu_func_80000964"
+before_vram = 0x80000BC0
+text = "ctx->r13 = bmh_scene_countdown((int32_t)ctx->r13, MEM_W(0x30, ctx->r29)); // bmh: end with no frame out"
+
+# Before the copy: until the renderer has read the last frame, whose models may be where the file
+# goes (a crash as a stage started, when a frame was slow to draw).
+[[patches.hook]]
+func = "eu_func_8000068C"
+before_vram = 0x80000690
+text = "bmh_before_load(rdram); // bmh: the frames before it are read first"
+
+# Every frame's display list made (eu_func_8001D814 fills in its task): counted, so the hook above knows
+# of those the game's scheduler still holds.
+[[patches.hook]]
+func = "eu_func_8001D814"
+before_vram = 0x8001D818
+text = "bmh_frame_built(rdram); // bmh: count frames"
+
+[[patches.hook]]
+func = "eu_func_8000068C"
+before_vram = 0x800007BC
+text = "bmh_segment_loaded(rdram, MEM_W(0x58, ctx->r29), MEM_W(0x5C, ctx->r29), MEM_W(0x60, ctx->r29)); // bmh: register loaded segment"
+
+# --- Frame swap ---------------------------------------------------------------
+# eu_func_80002574 hands a finished frame to osViSwapBuffer once a frame. Run the
+# menus' and mods' per-frame UI callbacks there, before the framebuffer
+# pointer is loaded.
+[[patches.hook]]
+func = "eu_func_80002574"
+before_vram = 0x80002620
+text = "bmh_frame_swap(rdram, ctx); // bmh: per-frame UI"
+
+# --- The PAL picture ------------------------------------------------------------
+# For a TV of 288 lines eu_func_80001A74 makes its 240 line picture taller:
+# osViSetYScale(0.8333) and the lines 0x25 to 0x270 for the video mode. Here
+# the picture is shown whole at its own shape whatever the window, so the mode
+# gets the USA version's lines (0x25 to 0x1FF) and no scale.
+[[patches.instruction]]
+func = "eu_func_80001A74"
+vram = 0x80001AC4
+value = 0x00000000
+
+[[patches.instruction]]
+func = "eu_func_80001A74"
+vram = 0x80001AD8
+value = 0x35EF01FF
+
+[[patches.instruction]]
+func = "eu_func_80001A74"
+vram = 0x80001AEC
+value = 0x373901FF
+
+# --- Serial interface status ----------------------------------------------------
+# eu_func_8001EEB0 reads the SI status register (0xA4800018) and returns its busy bits;
+# the game waits on it before talking to the controllers. There's no such
+# register here, and the runtime's SI is never busy: read 0 (or $v0, $zero, $zero).
+[[patches.instruction]]
+func = "eu_func_8001EEB0"
+vram = 0x8001EEB4
+value = 0x00001025
+
+# --- Audio frame size -----------------------------------------------------------
+# eu_func_8000DA70 sizes each audio frame as (frame size - samples the AI still has +
+# 0x50) & ~0xF + 0x10, raised to the minimum frame size if smaller. The AI
+# here can hold more queued audio than an N64's ever does, which makes the size
+# negative, and the minimum check is an unsigned compare (sltu) that a negative
+# size passes: the game then asks for ~2^31 samples. A signed compare (slt)
+# raises it to the minimum, as intended.
+[[patches.instruction]]
+func = "eu_func_8000DA70"
+vram = 0x8000DB1C
+value = 0x0328082A
+
+# --- Cheats -------------------------------------------------------------------
+# The Cheats tab's unlocks change what the game's checks answer
+# (src/game/cheats.cpp); the save file keeps the player's own progress.
+# eu_func_800253FC returns save slot a0's unlock bits (0x2: Gossick open).
+[[patches.hook]]
+func = "eu_func_800253FC"
+before_vram = 0x80025430
+text = "ctx->r2 = bmh_cheat_unlock_bits((uint32_t)ctx->r2); // bmh: cheats"
+
+# ...and eu_func_80025438 stores them (a1): less the bits only a cheat added.
+[[patches.hook]]
+func = "eu_func_80025438"
+before_vram = 0x8002543C
+text = "ctx->r5 = bmh_cheat_store_unlock_bits(rdram, 0x800574A4, (uint32_t)ctx->r4, (uint32_t)ctx->r5); // bmh: cheats"
+
+# Whether save slot a0 has Other-Dimension Bomb a1.
+[[patches.hook]]
+func = "eu_func_80025470"
+before_vram = 0x800254F0
+text = "ctx->r2 = bmh_cheat_has_bomb((uint32_t)ctx->r2); // bmh: cheats"
+
+# The world map: Gossick is shown with its unlock bit and Garaden cleared (v0).
+[[patches.hook]]
+func = "eu_ovl_14C550_80331D78"
+before_vram = 0x80331DC8
+text = "ctx->r2 = bmh_cheat_gossick_map((uint32_t)ctx->r2); // bmh: cheats"
+
+# Level Select: around the world map's main function, the unlock bits it reads,
+# and its checks (v0) for moving on to the next planet, and to an area.
+[[patches.hook]]
+func = "eu_ovl_14C550_80335DE4"
+before_vram = 0x80335DF4
+text = "bmh_cheat_map_start(rdram); // bmh: cheats"
+
+[[patches.hook]]
+func = "eu_ovl_14C550_80335DE4"
+before_vram = 0x8033606C
+text = "bmh_cheat_map_end(rdram); // bmh: cheats"
+
+[[patches.hook]]
+func = "eu_ovl_14C550_80331D78"
+before_vram = 0x80331DB0
+text = "ctx->r2 = bmh_cheat_map_bits((uint32_t)ctx->r2); // bmh: cheats"
+
+[[patches.hook]]
+func = "eu_ovl_14C550_80334BE0"
+before_vram = 0x80334DE8
+text = "ctx->r2 = bmh_cheat_map_move((uint32_t)ctx->r2); // bmh: cheats"
+
+[[patches.hook]]
+func = "eu_ovl_14C550_80334FD0"
+before_vram = 0x803352B4
+text = "ctx->r2 = bmh_cheat_map_move((uint32_t)ctx->r2); // bmh: cheats"
+
+[[patches.hook]]
+func = "eu_ovl_14C550_80334FD0"
+before_vram = 0x80335360
+text = "ctx->r2 = bmh_cheat_map_move((uint32_t)ctx->r2); // bmh: cheats"
+
+# The options screen: the entries it enables by medals, at 0x80334498.
+[[patches.hook]]
+func = "eu_ovl_15C0E0_80331350"
+before_vram = 0x8033147C
+text = "bmh_cheat_extra_modes(rdram, 0x80334498); // bmh: cheats"
+
+# --- Co-op ----------------------------------------------------------------------
+# Around the player's update in a stage (eu_func_800879A4), for the second
+# Bomberman (src/game/coop.cpp).
+[[patches.hook]]
+func = "eu_func_80024758"
+before_vram = 0x800249B4
+text = "bmh_coop_before_player(rdram, ctx); // bmh: co-op"
+
+[[patches.hook]]
+func = "eu_func_80024758"
+before_vram = 0x800249BC
+text = "bmh_coop_after_player(rdram, ctx); bmh_coop_player2_update(rdram, ctx); // bmh: co-op"
+
+# Player 1's color: where its two draws start writing the display list.
+# Before the second, after the shadows (func_8006E7DC): player 2's shadow.
+[[patches.hook]]
+func = "eu_func_800821F0"
+before_vram = 0x800823D0
+text = "bmh_coop_player1_draw_begin(rdram, ctx); // bmh: player colors"
+
+[[patches.hook]]
+func = "eu_func_800821F0"
+before_vram = 0x80082400
+text = "bmh_coop_player2_shadow(rdram, ctx); bmh_coop_player1_draw_begin(rdram, ctx); // bmh: co-op"
+
+# Player 1's color, then player 2's draw, after the player's two draws in the scene draw
+# (eu_func_80087C68, eu_func_80087D80).
+[[patches.hook]]
+func = "eu_func_800821F0"
+before_vram = 0x800823D8
+text = "bmh_coop_player1_draw_end(rdram, ctx); bmh_coop_player2_draw(rdram, ctx, 0); // bmh: co-op"
+
+[[patches.hook]]
+func = "eu_func_800821F0"
+before_vram = 0x80082408
+text = "bmh_coop_player1_draw_end(rdram, ctx); bmh_coop_player2_draw(rdram, ctx, 1); // bmh: co-op"
+
+# The game clears every model slot (func_80019C84) when a stage loads: player
+# 2's model goes with them.
+[[patches.hook]]
+func = "eu_func_80019C84"
+before_vram = 0x80019C88
+text = "bmh_coop_slots_cleared(rdram, ctx); // bmh: co-op"
+
+# After the stage's collision pass (func_80021BCC): player 1 is not hurt by
+# player 2's blasts without friendly fire.
+[[patches.hook]]
+func = "eu_func_80024758"
+before_vram = 0x80024928
+text = "bmh_coop_player1_collided(rdram, ctx); // bmh: co-op"
+
+# Player 2's collisions and damage, after the stage's damage (func_800239E4).
+[[patches.hook]]
+func = "eu_func_80024758"
+before_vram = 0x80024940
+text = "bmh_coop_player2_damage(rdram, ctx); // bmh: co-op"
+
+# The sky in widescreen (src/game/sky.cpp): at the start of both draw functions.
+[[patches.hook]]
+func = "eu_func_8006C438"
+before_vram = 0x8006C438
+text = "if (bmh_sky_draw(rdram, ctx, 0)) { return; } // bmh: sky"
+
+[[patches.hook]]
+func = "eu_func_8006CC6C"
+before_vram = 0x8006CC6C
+text = "if (bmh_sky_draw(rdram, ctx, 1)) { return; } // bmh: sky"
+
+# The HUD (src/game/hud.cpp): around the scene draw's HUD call, and at the
+# start of the HUD's sprite and number helpers (x in a1 and a2).
+[[patches.hook]]
+func = "eu_func_800821F0"
+before_vram = 0x80082450
+text = "bmh_hud_begin(rdram, ctx); // bmh: HUD"
+
+[[patches.hook]]
+func = "eu_func_800821F0"
+before_vram = 0x80082458
+text = "bmh_hud_end(rdram, ctx); // bmh: HUD"
+
+[[patches.hook]]
+func = "eu_func_8006F580"
+before_vram = 0x8006F584
+text = "bmh_hud_element(rdram, ctx, (int)ctx->r5); // bmh: HUD"
+
+[[patches.hook]]
+func = "eu_func_8006F674"
+before_vram = 0x8006F678
+text = "bmh_hud_element(rdram, ctx, (int)ctx->r6); // bmh: HUD"
+
+# Co-op: player 2's bombs are updated with player 2 in the player's place
+# (src/game/coop.cpp).
+[[patches.hook]]
+func = "eu_func_8007E464"
+before_vram = 0x8007E46C
+text = "    bmh_coop_bombs_begin(rdram, ctx); // bmh: co-op"
+
+[[patches.hook]]
+func = "eu_func_8007E464"
+before_vram = 0x8007E678
+text = "    bmh_coop_bombs_end(rdram, ctx); // bmh: co-op"
+
+# The level to load is chosen as a stage is entered (eu_func_80069F1C sets gCurrentLevel
+# from the planet, area and map): the Test Map hack's maps are set there.
+[[patches.hook]]
+func = "eu_func_80069F1C"
+before_vram = 0x80069FD8
+text = "bmh_cheat_level_chosen(rdram, 0x8016E428); // bmh: cheats"
+
+# --- Sound volumes ---------------------------------------------------------------
+# The Sound tab's Music Volume and Sound Effects Volume scale the volume the
+# game gives the music's sequence player and each sound effect
+# (src/main/sound_volumes.cpp).
+[[patches.hook]]
+func = "eu_alSeqpSetVol"
+before_vram = 0x800346B0
+text = "ctx->r5 = (gpr)(int32_t)bmh_music_volume(rdram, (uint32_t)ctx->r4, (uint32_t)ctx->r5); // bmh: sound volumes"
+
+[[patches.hook]]
+func = "eu_alSndpSetVol"
+before_vram = 0x80035410
+text = "ctx->r5 = (gpr)(int32_t)bmh_effects_volume((uint32_t)ctx->r5); // bmh: sound volumes"
+
+# Keep Stats Between Sessions: the stats load and save this version leaves too
+# empty (the Japanese version's func_80025778 and func_80025814).
+[[patches.hook]]
+func = "eu_func_80025988"
+before_vram = 0x80025988
+text = "bmh_cheat_load_stats(rdram, (int32_t)ctx->r4); // bmh: cheats"
+
+[[patches.hook]]
+func = "eu_func_8002599C"
+before_vram = 0x8002599C
+text = "bmh_cheat_save_stats(rdram, (int32_t)ctx->r4); // bmh: cheats"

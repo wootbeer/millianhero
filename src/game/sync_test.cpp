@@ -97,6 +97,7 @@ namespace {
         switch (bmh::running_version()) {
             case bmh::Version::US: at = 0x80052E98; audio_stack[0] = 0x80053408; break;
             case bmh::Version::JP: at = 0x80052D38; audio_stack[0] = 0x800532A8; break;
+            case bmh::Version::EU: at = 0x80052EA8; audio_stack[0] = 0x80053418; break;
             default: return;
         }
         audio_stack[1] = audio_stack[0] + 0x2000;

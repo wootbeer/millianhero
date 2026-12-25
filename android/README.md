@@ -9,8 +9,8 @@ fails if a file in it is named or headed like an N64 ROM.
 
 1. **Build the desktop version first, with the ROM in place** ([BUILDING.md](../BUILDING.md)).
    The Android build reuses two things from it:
-   - the files generated from the ROMs: `RecompiledFuncs/us/`, `RecompiledFuncs/jp/` and
-     `rsp/aspMain.cpp`, in the checkout itself (a version left out on desktop is left out of
+   - the files generated from the ROMs: `RecompiledFuncs/us/`, `RecompiledFuncs/eu/`,
+     `RecompiledFuncs/jp/` and `rsp/aspMain.cpp`, in the checkout itself (a version left out on desktop is left out of
      the APK too);
    - `file_to_c(.exe)`, a build tool that ends up in the desktop build folder (`build/`).
 
@@ -51,7 +51,7 @@ Requirements: Android 9 or newer (API 28), 64-bit ARM, Vulkan with descriptor in
 shaders declare texture arrays of 8192; older Mali GPUs such as the G52 lack it, see PLAN.md).
 
 The ROM is chosen in the game's launcher: **Load ROM** opens the system file picker
-(.z64, .v64 or .n64; USA or Japan, as on desktop). It's validated like on desktop and stored
+(.z64, .v64 or .n64; USA, Europe or Japan, as on desktop). It's validated like on desktop and stored
 in the app's private storage, which is excluded from backups and device transfers.
 
 Back (the system one, not a controller's) opens and closes the game's menu; the launcher's
@@ -60,6 +60,21 @@ Exit closes the app.
 Touch (settings on the **Touch** tab): on-screen controls, an analog stick bottom left and
 A, B, Z, R, START and MENU, shown when no controller is connected, or always or never as set
 there, with their size and opacity.
+
+The loading screen between Start Game and the first picture (`LoadingView.java`,
+`src/android/loading_screen.cpp`) shows the renderer's shaders being made, which takes longest on
+the first start.
+
+Rice texture packs: **Graphics > Texture Packs > Install Pack** takes the pack's .zip, and
+**Remove Packs** deletes the installed ones (`src/main/texture_pack_installer.cpp`).
+
+Custom GPU drivers (Snapdragon / Adreno only), such as Mesa's Turnip: **Graphics > GPU Driver >
+Install Driver** takes a driver's .zip (the kind AdrenoTools-style releases come in) or its .so. It
+goes into the app's storage (`gpu_drivers/NAME/`) and is picked at the next start. **Remove
+Driver** takes away the one picked. libadrenotools opens the driver (`src/android/android_gpu.cpp`,
+`src/android/gpu_driver/`, `GpuDriverInstaller.java`) and plume loads Vulkan from it
+(`lib-patches/plume/0015`). A driver that doesn't get the game started is dropped for the phone's
+own at the next start.
 
 ## Release build
 

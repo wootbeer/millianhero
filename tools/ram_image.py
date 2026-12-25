@@ -3,7 +3,7 @@
 game segments (tools/segments.py) at their addresses in an 8 MB RDRAM.
 
     python3 tools/ram_image.py <rom.z64> <out.bin>
-    n64sym <out.bin> > syms/n64sym_<version>.txt
+    n64sym <out.bin> -s -t > syms/n64sym_<version>.txt    # a few minutes
 
 n64sym is github.com/shygoo/n64sym. tools/gen_syms_toml.py reads its output.
 """

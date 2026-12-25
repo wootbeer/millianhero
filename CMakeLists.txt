@@ -144,9 +144,10 @@ else()
     set(BMH_RECOMP_HOOKS_FORCE_INCLUDE "SHELL:-include ${CMAKE_SOURCE_DIR}/include/bmh_recomp_hooks.h")
 endif()
 
-set(BMH_VERSIONS us jp)
+set(BMH_VERSIONS us jp eu)
 set(BMH_ROM_us "Bomberman Hero (USA).z64")
 set(BMH_ROM_jp "Bomberman Hero - Mirian Oujo o Sukue! (Japan).z64")
+set(BMH_ROM_eu "Bomberman Hero (Europe).z64")
 set(BMH_VERSION_LIBS "")
 set(BMH_VERSION_DEFINES "")
 # The ROM the audio microcode is recompiled from: any version's (they share it).
@@ -246,7 +247,7 @@ target_compile_definitions(BombermanHeroRecompiled PRIVATE ${BMH_VERSION_DEFINES
 find_package(Git QUIET)
 if (GIT_EXECUTABLE)
     execute_process(
-        COMMAND "${GIT_EXECUTABLE}" log -1 --format=%h --abbrev=12 HEAD -- src include lib lib-patches assets cmake CMakeLists.txt bmh.us.toml bmh.jp.toml aspMain.us.toml aspMain.jp.toml
+        COMMAND "${GIT_EXECUTABLE}" log -1 --format=%h --abbrev=12 HEAD -- src include lib lib-patches assets cmake CMakeLists.txt bmh.us.toml bmh.jp.toml bmh.eu.toml aspMain.us.toml aspMain.jp.toml aspMain.eu.toml
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         OUTPUT_VARIABLE BMH_BUILD_ID OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 endif()
@@ -415,11 +416,18 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
 endif()
 
 if (ANDROID)
-    target_link_libraries(BombermanHeroRecompiled PRIVATE SDL2::SDL2 Freetype::Freetype android log)
+    target_link_libraries(BombermanHeroRecompiled PRIVATE SDL2::SDL2 Freetype::Freetype android log ${CMAKE_DL_LIBS})
+    # Custom Vulkan drivers (src/android/android_gpu.cpp). The hooks are loaded by libadrenotools from
+    # the APK's native library folder; Gradle packages them (android/app/build.gradle.kts).
+    target_link_libraries(BombermanHeroRecompiled PRIVATE adrenotools)
+    add_dependencies(BombermanHeroRecompiled hook_impl main_hook)
     target_sources(BombermanHeroRecompiled PRIVATE
         ${CMAKE_SOURCE_DIR}/src/android/android_startup.cpp
         ${CMAKE_SOURCE_DIR}/src/android/touch_controls.cpp
         ${CMAKE_SOURCE_DIR}/src/android/perf.cpp
+        ${CMAKE_SOURCE_DIR}/src/android/loading_screen.cpp
+        ${CMAKE_SOURCE_DIR}/src/android/android_gpu.cpp
+        ${CMAKE_SOURCE_DIR}/src/android/gpu_driver/gpu_driver.c
         ${CMAKE_SOURCE_DIR}/src/android/descore/touch/descore_touch.c
     )
     # descore's touch module, drawn by the app's Java overlay rather than in GL.

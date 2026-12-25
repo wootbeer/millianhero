@@ -1,0 +1,94 @@
+diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
+--- a/ultramodern/include/ultramodern/ultramodern.hpp
++++ b/ultramodern/include/ultramodern/ultramodern.hpp
+@@ -135,6 +135,10 @@
+ void send_si_message();
+ uint32_t get_speed_multiplier();
+ 
++// Retraces a second: 60, or 50 for a PAL game (set before the game starts).
++void set_vi_rate(uint32_t rate);
++uint32_t get_vi_rate();
++
+ // Time
+ std::chrono::high_resolution_clock::time_point get_start();
+ std::chrono::high_resolution_clock::duration time_since_start();
+diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
+--- a/ultramodern/src/events.cpp
++++ b/ultramodern/src/events.cpp
+@@ -193,6 +193,16 @@
+     return deterministic.load();
+ }
+ 
++static std::atomic_uint32_t vi_rate = 60;
++
++void ultramodern::set_vi_rate(uint32_t rate) {
++    vi_rate = rate;
++}
++
++uint32_t ultramodern::get_vi_rate() {
++    return vi_rate;
++}
++
+ uint64_t ultramodern::deterministic_vi_count() {
+     return deterministic_vis.load();
+ }
+@@ -234,7 +244,7 @@
+ 
+     while (!exited) {
+         // Determine the next VI time (more accurate than adding 16ms each VI interrupt)
+-        auto next = ultramodern::get_start() + (total_vis * 1000000us) / (60 * ultramodern::get_speed_multiplier());
++        auto next = ultramodern::get_start() + (total_vis * 1000000us) / (ultramodern::get_vi_rate() * ultramodern::get_speed_multiplier());
+         //if (next > std::chrono::high_resolution_clock::now()) {
+         //    printf("Sleeping for %" PRIu64 " us to get from %" PRIu64 " us to %" PRIu64 " us \n",
+         //        (next - std::chrono::high_resolution_clock::now()) / 1us,
+@@ -251,7 +261,7 @@
+         ultramodern::sleep_until(next);
+         auto time_now = ultramodern::time_since_start();
+         // Calculate how many VIs have passed
+-        uint64_t new_total_vis = (time_now * (60 * ultramodern::get_speed_multiplier()) / 1000ms) + 1;
++        uint64_t new_total_vis = (time_now * (ultramodern::get_vi_rate() * ultramodern::get_speed_multiplier()) / 1000ms) + 1;
+         if (new_total_vis > total_vis + 1) {
+             //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
+         }
+@@ -318,7 +328,7 @@
+     uint64_t vis = ++deterministic_vis;
+     // Signed: with the count's unsigned type in it, a retrace not yet due
+     // came out far behind, and the game ran unpaced.
+-    auto since_epoch = std::chrono::microseconds(static_cast<int64_t>(vis) * 1000000 / 60);
++    auto since_epoch = std::chrono::microseconds(static_cast<int64_t>(vis) * 1000000 / ultramodern::get_vi_rate());
+     auto due = epoch + since_epoch;
+     // Far behind (the game waited, for the other player in netplay): on from
+     // now, rather than hurrying to catch up.
+diff --git a/ultramodern/src/timer.cpp b/ultramodern/src/timer.cpp
+--- a/ultramodern/src/timer.cpp
++++ b/ultramodern/src/timer.cpp
+@@ -65,7 +65,7 @@
+ uint64_t time_now() {
+     // Deterministic mode: the game's time is its retraces.
+     if (ultramodern::is_deterministic()) {
+-        return ultramodern::deterministic_vi_count() * (counter_per_ms * 1000 / 60);
++        return ultramodern::deterministic_vi_count() * (counter_per_ms * 1000 / ultramodern::get_vi_rate());
+     }
+     return duration_to_ticks(std::chrono::high_resolution_clock::now() - start_time);
+ }
+diff --git a/ultramodern/src/audio.cpp b/ultramodern/src/audio.cpp
+--- a/ultramodern/src/audio.cpp
++++ b/ultramodern/src/audio.cpp
+@@ -52,7 +52,7 @@
+ // the remaining sample count and reporting a number that's too high here can lead to issues.
+ // Reporting a number that's too low can lead to audio lag in some games.
+ void ultramodern::deterministic_audio_tick() {
+-    uint64_t played = (sample_rate / 60) * 2 * sizeof(int16_t);
++    uint64_t played = (sample_rate / ultramodern::get_vi_rate()) * 2 * sizeof(int16_t);
+     deterministic_audio_bytes = deterministic_audio_bytes > played ? deterministic_audio_bytes - played : 0;
+ }
+ 
+@@ -72,7 +72,7 @@
+     // there are enough samples even if the audio thread experiences a small amount of lag. This prevents
+     // audio popping on games that use the buffered audio byte count to determine how many samples
+     // to generate.
+-    uint32_t samples_per_vi = (sample_rate / 60);
++    uint32_t samples_per_vi = (sample_rate / ultramodern::get_vi_rate());
+     if (buffered_byte_count > static_cast<uint32_t>(buffer_offset_frames * sizeof(int16_t) * samples_per_vi)) {
+         buffered_byte_count -= static_cast<uint32_t>(buffer_offset_frames * sizeof(int16_t) * samples_per_vi);
+     }

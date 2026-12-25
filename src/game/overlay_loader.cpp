@@ -38,7 +38,7 @@ namespace {
     // Frames the game has built (bmh_frame_built), against those handed to the renderer.
     uint32_t frames_built = 0;
 
-    // The game's main queue (USA and Japan alike), 8 messages: the scheduler tells it of every
+    // The game's main queue (the same in every version), 8 messages: the scheduler tells it of every
     // retrace and every frame done.
     constexpr int32_t main_queue = (int32_t)0x8016E0B8u;
     constexpr int message_retrace = 1;
@@ -120,7 +120,7 @@ extern "C" void bmh_segment_loaded(uint8_t* rdram, uint32_t rom, int32_t ram, ui
         // overlays at addresses they never run from. Drop those before the
         // game loads anything real, or a later unload that only partly covers
         // one is fatal. The boot segment's code ends before 0x80048000 in
-        // every version (USA 0x80047F54, Japan 0x80047E04), and the game
+        // every version (USA 0x80047F54, Japan 0x80047E04, Europe 0x80047F64), and the game
         // segment is put right after the boot segment's data.
         constexpr int32_t boot_text_end = (int32_t)0x80048000u;
         unload_overlays(boot_text_end, 0x80800000u - 0x80048000u);

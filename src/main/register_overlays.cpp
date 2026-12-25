@@ -7,6 +7,7 @@
 #include <cstddef>
 
 #include "librecomp/overlays.hpp"
+#include "ultramodern/ultramodern.hpp"
 
 #include "bmh_versions.h"
 
@@ -64,4 +65,22 @@ namespace bmh::jp {
 #undef recomp_entrypoint
 #else
 void bmh::jp::register_code() {}
+#endif
+
+#if defined(BMH_HAS_EU)
+// The generated entry point is built as bmh_eu_entrypoint (CMakeLists.txt).
+#define recomp_entrypoint bmh_eu_entrypoint
+namespace bmh::eu {
+#include "../../RecompiledFuncs/eu/recomp_overlays.inl"
+    void register_code() {
+        current = Version::EU;
+        // As on its 50 Hz TVs: a frame of game each retrace, with nothing in it to
+        // make up for the difference, so it plays 5/6 as fast as the others.
+        ultramodern::set_vi_rate(50);
+        register_table(section_table, num_sections, overlay_sections_by_index);
+    }
+}
+#undef recomp_entrypoint
+#else
+void bmh::eu::register_code() {}
 #endif

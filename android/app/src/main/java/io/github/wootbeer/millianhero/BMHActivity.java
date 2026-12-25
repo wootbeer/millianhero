@@ -88,6 +88,11 @@ public class BMHActivity extends SDLActivity implements InputManager.InputDevice
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             chatButton.start();
 
+            // What the game is waiting for between Start Game and its first picture.
+            LoadingView loading = new LoadingView(this);
+            mLayout.addView(loading, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            loading.start();
             InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
             if (inputManager != null) {
                 inputManager.registerInputDeviceListener(this, null);
@@ -470,6 +475,25 @@ public class BMHActivity extends SDLActivity implements InputManager.InputDevice
             if (connection != null) {
                 connection.disconnect();
             }
+        }
+    }
+
+    /** For src/android/android_gpu.cpp: where the APK's native libraries are, libadrenotools' hooks among them. */
+    public static String nativeLibraryDir() {
+        return getContext().getApplicationInfo().nativeLibraryDir;
+    }
+
+    /**
+     * For src/android/android_gpu.cpp: installs the GPU driver file at path (a copy the picker made).
+     * "ok:NAME" with its folder's name, or "error:WHY".
+     */
+    public static String installGpuDriver(String path) {
+        try {
+            return "ok:" + GpuDriverInstaller.install(getContext(), new File(path));
+        } catch (IOException | RuntimeException e) {
+            Log.e(TAG, "Couldn't install the GPU driver", e);
+            String why = e.getMessage();
+            return "error:" + (why == null || why.isEmpty() ? "it couldn't be read" : why);
         }
     }
 

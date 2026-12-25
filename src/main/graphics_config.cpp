@@ -2,6 +2,8 @@
 // bloom are handed to RT64 every frame (apply_frame_options, from update_gfx
 // in src/main/main.cpp).
 #include "bmh_config.h"
+#include "bmh_android.h"
+#include "bmh_texture_packs.h"
 
 #include <filesystem>
 
@@ -67,7 +69,8 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         texture_packs_id,
         "Texture Packs",
         "Loads the Rice Video texture packs (an emulator's hires_texture packs) in the texture_packs "
-        "folder. RT64 packs (.rtz) are turned on and off in the Mods menu instead."
+        "folder; <b>Install Pack</b> adds one from a .zip. RT64 packs (.rtz) are installed and turned on "
+        "and off in the Mods menu instead."
         "<br/><br/>"
         "Can only be changed before the game starts.",
         true
@@ -83,6 +86,15 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         std::filesystem::create_directories(texture_packs_path(), dir_ec);
         open_folder(texture_packs_path());
     });
+#endif
+    recompui::config::add_more_option_button(texture_packs_id, "Install Pack", []() {
+        bmh::texture_packs::ask_and_install(texture_packs_path(), bmh::config::apply_texture_packs);
+    });
+#if defined(__ANDROID__)
+    recompui::config::add_more_option_button(texture_packs_id, "Remove Packs", []() {
+        bmh::texture_packs::ask_and_remove_all(texture_packs_path(), bmh::config::apply_texture_packs);
+    });
+    bmh::android::add_gpu_driver_option(graphics);
 #endif
 }
 

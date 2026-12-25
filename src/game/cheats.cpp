@@ -53,7 +53,7 @@ namespace {
         bool restore = false;
     };
 
-    const char* usa_only = "<br/><br/>USA version only: no such code was found for the Japanese version.";
+    const char* usa_only = "<br/><br/>USA and European versions only: no such code was found for the Japanese version.";
 
     std::string codes_note(const CodeText& us, const CodeText& jp) {
         auto lines = [](const CodeText& text) {
@@ -66,7 +66,13 @@ namespace {
             }
             return ret;
         };
-        std::string ret = "<br/><br/>GameShark code (USA):<br/><b>" + lines(us) + "</b>";
+        // The same in Europe unless an address moved.
+        bool european = true;
+        for (size_t i = 0; i < us.size(); i += 2) {
+            const uint32_t addr = 0x80000000u | (uint32_t)(std::strtoul(us[i], nullptr, 16) & 0xFFFFFF);
+            european = european && bmh::eu_address(addr) == addr;
+        }
+        std::string ret = std::string("<br/><br/>GameShark code (USA") + (european ? " and Europe" : "") + "):<br/><b>" + lines(us) + "</b>";
         if (!jp.empty()) {
             ret += "<br/>Japan:<br/><b>" + lines(jp) + "</b>";
         }
@@ -131,11 +137,11 @@ namespace {
                 Unlock::AllBombs));
             {
                 Entry e;
-                e.cheat = { "keep_stats", "Keep Stats Between Sessions (USA)",
+                e.cheat = { "keep_stats", "Keep Stats Between Sessions (USA, Europe)",
                     "As the Japanese version does: your health, max health, bomb and fire power and gems are "
                     "saved with your file and are back when you load it, instead of starting again from the "
                     "first stage's. Lives aren't kept (the Japanese version doesn't either)."
-                    "<br/><br/>USA version only: the Japanese version always does this. A file saved while "
+                    "<br/><br/>USA and European versions only: the Japanese version always does this. A file saved while "
                     "this was off has nothing to load and starts as usual.",
                     Tab::Cheats, {} };
                 e.unlock = Unlock::KeepStats;
@@ -153,7 +159,7 @@ namespace {
                 Entry e;
                 e.cheat = { "fire_power", "Fire Power",
                     "How far your bombs' blasts reach. Full is the game's highest; Max goes past it and may glitch."
-                    "<br/><br/>GameShark code (USA): <b>80165240 0003</b> (Full), <b>80165240 0008</b> (Max)"
+                    "<br/><br/>GameShark code (USA and Europe): <b>80165240 0003</b> (Full), <b>80165240 0008</b> (Max)"
                     "<br/>Japan: <b>8016523A</b>",
                     Tab::Hacks, { "Off", "Full", "Max" } };
                 e.us = { { "80165240", "0003" }, { "80165240", "0008" } };
@@ -165,7 +171,7 @@ namespace {
                 e.cheat = { "bomb_power", "Bomb Power",
                     "How many bombs you can have out at once. Full is the game's highest; Max goes past it and may "
                     "glitch."
-                    "<br/><br/>GameShark code (USA): <b>8016523F 0003</b> (Full), <b>8016523F 0008</b> (Max)"
+                    "<br/><br/>GameShark code (USA and Europe): <b>8016523F 0003</b> (Full), <b>8016523F 0008</b> (Max)"
                     "<br/>Japan: <b>80165239</b>",
                     Tab::Hacks, { "Off", "Full", "Max" } };
                 e.us = { { "8016523F", "0003" }, { "8016523F", "0008" } };
@@ -176,7 +182,7 @@ namespace {
                 Entry e;
                 e.cheat = { "score", "Score",
                     "Keeps the stage's score at this. The best medal takes 10,000 or less on every stage."
-                    "<br/><br/>GameShark code (USA): <b>81177608 ????</b>, a tenth of the score shown"
+                    "<br/><br/>GameShark code (USA and Europe): <b>81177608 ????</b>, a tenth of the score shown"
                     "<br/>Japan: <b>811775F4 ????</b>",
                     Tab::Hacks, { "Off", "5,000", "10,000", "99,990" } };
                 e.us = { { "81177608", "01F4" }, { "81177608", "03E8" }, { "81177608", "270F" } };
@@ -215,7 +221,8 @@ namespace {
                     "every Other-Dimension Bomb (7B), a few items and enemies (7C) or every item (7E). Turn it off "
                     "to play the stages again."
                     "<br/><br/>GameShark code (USA): <b>80134801 0000</b>, <b>80134802 0000</b>, <b>80134803 0006</b>, and "
-                    "<b>8016E42B 00??</b> for 7B, 7C, 7E<br/>Japan: <b>801334D1</b>, <b>801334D2</b>, <b>801334D3</b>, "
+                    "<b>8016E42B 00??</b> for 7B, 7C, 7E<br/>Europe: <b>80134811</b>, <b>80134812</b>, <b>80134813</b>, "
+                    "<b>8016E42B</b><br/>Japan: <b>801334D1</b>, <b>801334D2</b>, <b>801334D3</b>, "
                     "<b>8016E423</b>",
                     Tab::Hacks, { "Off", "Blank", "Bombs (7B)", "Items and Enemies (7C)", "All Items (7E)" } };
                 e.us = {
@@ -291,6 +298,7 @@ namespace {
         uint32_t value = 0;
         std::vector<std::vector<Code>> us;
         std::vector<std::vector<Code>> jp;
+        std::vector<std::vector<Code>> eu;
         std::unordered_map<uint32_t, uint8_t> saved; // the bytes before, for restore
     };
 
@@ -300,6 +308,11 @@ namespace {
             for (size_t i = 0; i < entries().size(); i++) {
                 for (const CodeText& text : entries()[i].us) {
                     ret[i].us.push_back(parse(text));
+                    // Europe: the USA codes, at its addresses.
+                    ret[i].eu.push_back(ret[i].us.back());
+                    for (Code& code : ret[i].eu.back()) {
+                        code.addr = bmh::eu_address(code.addr);
+                    }
                 }
                 for (const CodeText& text : entries()[i].jp) {
                     ret[i].jp.push_back(parse(text));
@@ -401,7 +414,7 @@ void bmh::cheats::on_frame(uint8_t* rdram) {
             restore_bytes(rdram, s);
         }
         s.value = value;
-        const std::vector<std::vector<Code>>& codes = (version == bmh::Version::US) ? s.us : s.jp;
+        const std::vector<std::vector<Code>>& codes = version == bmh::Version::JP ? s.jp : version == bmh::Version::EU ? s.eu : s.us;
         if (value == 0 || value > codes.size()) {
             continue;
         }
@@ -477,13 +490,18 @@ namespace {
     };
     constexpr MapAddresses kMapUs = { 0x80134808, 0x80106DA0, 0x80177630 };
     constexpr MapAddresses kMapJp = { 0x801334D8, 0x801066C0, 0x8017761C };
+    constexpr MapAddresses kMapEu = { bmh::eu_address(kMapUs.progress), bmh::eu_address(kMapUs.levels), kMapUs.mode };
 
     // Only the game thread uses these.
     bool map_opened = false;
     bool stage_opened[kStages];
 
     const MapAddresses& map_addresses() {
-        return bmh::running_version() == bmh::Version::US ? kMapUs : kMapJp;
+        switch (bmh::running_version()) {
+            case bmh::Version::JP: return kMapJp;
+            case bmh::Version::EU: return kMapEu;
+            default: return kMapUs;
+        }
     }
 }
 
@@ -541,14 +559,14 @@ extern "C" void bmh_cheat_extra_modes(uint8_t* rdram, uint32_t enabled) {
     }
 }
 
-// Keep Stats Between Sessions (USA): the USA version still calls an empty
+// Keep Stats Between Sessions (USA, Europe): the USA version still calls an empty
 // load (func_80025978) and save (func_8002598C) for the stats where the
 // Japanese version copies them to and from the file in the save buffer
 // (Japan func_80025778 and func_80025814): health, max health, bomb, fire
 // and gems at 0x4C to 0x50 of the file's 0x78 bytes.
 namespace {
     constexpr uint32_t kUsSaveFiles = 0x80057450;
-    constexpr uint32_t kUsStats[5] = {
+    constexpr uint32_t kUsStats[5] = { // (Europe too)
         0x80165244, // health
         0x80165245, // max health
         0x8016523F, // bomb power
@@ -557,12 +575,13 @@ namespace {
     };
 
     uint32_t stats_at(int32_t file) {
-        return kUsSaveFiles + (uint32_t)file * 0x78 + 0x4C;
+        const uint32_t files = bmh::running_version() == bmh::Version::EU ? bmh::eu_address(kUsSaveFiles) : kUsSaveFiles;
+        return files + (uint32_t)file * 0x78 + 0x4C;
     }
 }
 
 extern "C" void bmh_cheat_load_stats(uint8_t* rdram, int32_t file) {
-    if (file < 0 || file >= 4 || !unlocked(Unlock::KeepStats) || bmh::running_version() != bmh::Version::US) {
+    if (file < 0 || file >= 4 || !unlocked(Unlock::KeepStats) || bmh::running_version() == bmh::Version::JP) {
         return;
     }
     uint8_t v[5];
@@ -585,7 +604,7 @@ extern "C" void bmh_cheat_load_stats(uint8_t* rdram, int32_t file) {
 }
 
 extern "C" void bmh_cheat_save_stats(uint8_t* rdram, int32_t file) {
-    if (file < 0 || file >= 4 || !unlocked(Unlock::KeepStats) || bmh::running_version() != bmh::Version::US) {
+    if (file < 0 || file >= 4 || !unlocked(Unlock::KeepStats) || bmh::running_version() == bmh::Version::JP) {
         return;
     }
     for (int i = 0; i < 5; i++) {

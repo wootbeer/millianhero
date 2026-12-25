@@ -1,0 +1,18 @@
+# The game's RSP audio microcode (aspMain, libultra's standard one), recompiled
+# by N64Recomp's RSPRecomp. Every version has the same microcode text, at a
+# different ROM offset: the build uses whichever version's ROM is present.
+#
+# Located from the game's audio task setup (OSTask ucode pointers): text right
+# after the graphics microcode, 0xE20 bytes (it ends with `j 0x1118; nop`).
+# The dispatch table (the first halfwords of the microcode data from offset
+# 0x10) holds the command handlers, reached only through it.
+text_offset = 0x4A070
+text_size = 0xE20
+text_address = 0x04001080
+rom_file_path = "Bomberman Hero (Europe).z64"
+output_file_path = "rsp/aspMain.cpp"
+output_function_name = "aspMain"
+extra_indirect_branch_targets = [
+    0x1118, 0x1470, 0x11DC, 0x1B38, 0x1214, 0x187C, 0x1254, 0x12D0,
+    0x12EC, 0x1328, 0x140C, 0x1294, 0x1E24, 0x138C, 0x170C, 0x144C,
+]

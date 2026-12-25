@@ -21,6 +21,7 @@
 
 extern "C" void us_alSeqpSetVol(uint8_t* rdram, recomp_context* ctx);
 extern "C" void jp_alSeqpSetVol(uint8_t* rdram, recomp_context* ctx);
+extern "C" void eu_alSeqpSetVol(uint8_t* rdram, recomp_context* ctx);
 
 namespace {
     const std::string music_id = "music_volume";
@@ -92,6 +93,7 @@ void bmh::config::update_sound_volumes(uint8_t* rdram, recomp_context* ctx) {
     switch (bmh::running_version()) {
         case bmh::Version::US: us_alSeqpSetVol(rdram, &call); break;
         case bmh::Version::JP: jp_alSeqpSetVol(rdram, &call); break;
+        case bmh::Version::EU: eu_alSeqpSetVol(rdram, &call); break;
         default: break;
     }
     reapplying = false;
