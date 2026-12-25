@@ -274,3 +274,97 @@ text = "bmh_cheat_load_stats(rdram, (int32_t)ctx->r4); // bmh: cheats"
 func = "us_func_8002598C"
 before_vram = 0x8002598C
 text = "bmh_cheat_save_stats(rdram, (int32_t)ctx->r4); // bmh: cheats"
+
+# --- Side bars ------------------------------------------------------------------
+# Menus whose picture is 320 wide clear the screen to gray or white first, which the picture hides
+# on a TV. In a wider window the sides showed it: black instead.
+
+[[patches.instruction]]
+func = "us_ovl_14C540_80335B44"
+vram = 0x80335B58
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_14C540_80335B44"
+vram = 0x80335B5C
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_14C540_80335B44"
+vram = 0x80335B64
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_156F90_80330190"
+vram = 0x803301A4
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_156F90_80330190"
+vram = 0x803301A8
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_156F90_80330190"
+vram = 0x803301B0
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_157520_8033010C"
+vram = 0x80330120
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_157520_8033010C"
+vram = 0x80330124
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_157520_8033010C"
+vram = 0x8033012C
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_157A00_803321B4"
+vram = 0x803321C8
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_157A00_803321B4"
+vram = 0x803321CC
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_157A00_803321B4"
+vram = 0x803321D4
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_15A0F0_803302D4"
+vram = 0x803302E8
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_15A0F0_803302D4"
+vram = 0x803302EC
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_15A0F0_803302D4"
+vram = 0x803302F4
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_15A7D0_803313B0"
+vram = 0x803313C4
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_15A7D0_803313B0"
+vram = 0x803313C8
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "us_ovl_15A7D0_803313B0"
+vram = 0x803313D0
+value = 0x24070000 # bmh: black

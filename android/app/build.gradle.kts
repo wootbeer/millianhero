@@ -57,8 +57,9 @@ android {
                 if (hostToolsDir != null) {
                     arguments += "-DBMH_HOST_TOOLS_DIR=$hostToolsDir"
                 }
-                // libmain.so (the game) and libSDL2.so; nothing else the root project defines.
-                targets += listOf("BombermanHeroRecompiled", "SDL2")
+                // libmain.so (the game), libSDL2.so, and libadrenotools' hooks for a custom GPU driver;
+                // nothing else the root project defines.
+                targets += listOf("BombermanHeroRecompiled", "SDL2", "hook_impl", "main_hook")
             }
         }
     }

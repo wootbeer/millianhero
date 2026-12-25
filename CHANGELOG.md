@@ -86,6 +86,8 @@
   tried on a device yet.
 
 ### Fixed
+- White or gray bars beside the title, stage select, score and stage-end
+  screens in widescreen: they're black now.
 - RT64 texture packs (`.rtz`) installed but never loaded or showed in the Mods
   tab. They now load, and can be turned on and off and reordered while playing.
 - Rice texture packs: a picture split into a color file (`_rgb.png`) and a

@@ -594,3 +594,82 @@ text = "ctx->r6 = (gpr)(int32_t)bmh_english_file_end((uint32_t)ctx->r5, (uint32_
 func = "jp_func_8001E78C"
 before_vram = 0x8001E78C
 text = "ctx->r6 = (gpr)(int32_t)bmh_english_file_end((uint32_t)ctx->r5, (uint32_t)ctx->r6); // bmh: English text"
+
+# --- Side bars ------------------------------------------------------------------
+# Menus whose picture is 320 wide clear the screen to gray or white first, which the picture hides
+# on a TV. In a wider window the sides showed it: black instead.
+
+[[patches.instruction]]
+func = "jp_ovl_14E7F0_80335B44"
+vram = 0x80335B58
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_14E7F0_80335B44"
+vram = 0x80335B5C
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_14E7F0_80335B44"
+vram = 0x80335B64
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_159200_80330190"
+vram = 0x803301A4
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_159200_80330190"
+vram = 0x803301A8
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_159200_80330190"
+vram = 0x803301B0
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_159790_803321B4"
+vram = 0x803321C8
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_159790_803321B4"
+vram = 0x803321CC
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_159790_803321B4"
+vram = 0x803321D4
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_15BE80_803302D4"
+vram = 0x803302E8
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_15BE80_803302D4"
+vram = 0x803302EC
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_15BE80_803302D4"
+vram = 0x803302F4
+value = 0x24070000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_15C560_803313B0"
+vram = 0x803313C4
+value = 0x24050000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_15C560_803313B0"
+vram = 0x803313C8
+value = 0x24060000 # bmh: black
+
+[[patches.instruction]]
+func = "jp_ovl_15C560_803313B0"
+vram = 0x803313D0
+value = 0x24070000 # bmh: black

@@ -355,3 +355,44 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
 - rt64 0034: `NFD_Quit()` aborts if `NFD_Init()` failed (Linux without a session bus).
 - Install Mods run on Linux with a stand-in for the desktop's file window: `.rtz`, `.nrm`, a Japanese
   name, zips with folders, junk files, and names pointing outside. Not on Windows or Android.
+
+## The European version
+
+- The ROM (`syms/rom_info.md`) has the USA version's 50 segments and the same number of functions.
+  `tools/match_versions.py` lines the two up: the only code added is four instructions around
+  0x80023DC0 (health, 0x80165244, isn't lowered when it's already 0). Everything else that differs is
+  a ROM address of data, or one data word: 0x8004A280 in the USA version is 0, 0x8004A290 here is 1.
+  That is the game's PAL switch: PAL video mode, audio frames sized for 50 a second.
+- Nothing in the game's logic makes up for 50 Hz, so it plays 5/6 as fast, as on a PAL console. No
+  60 Hz option: the USA ROM is that game.
+- The runtime's 60 retraces a second became `ultramodern::set_vi_rate` (N64ModernRuntime 0014), set to
+  50 as the European code is registered; RT64 counts frames from 50 for a PAL picture (rt64 0035).
+  Measured by the audio frames: 49.3 to 50.0 a second, against 58.8 to 59.8 for the USA version in
+  the same test.
+- The game squeezes its picture for PAL TVs (osViSetYScale 0.8333 and a later start). `bmh.eu.toml`,
+  "The PAL picture", takes that out, so the picture is the USA one.
+- Variables below 0x80140000 are 16 bytes on from the USA version's, the rest are the same
+  (`eu_address`, include/bmh_versions.h); GameShark codes are moved the same way.
+- Checked: launcher with three versions, file screen, score and sound test, hacks (bombs, fire, gems),
+  every map and scene from 0 to 187 for about 20 seconds each (188 and up aren't in the level table and
+  crash in the USA version too), and netplay on maps 5 and 60 (0 of 783 and 0 of 832 frames differ).
+
+## Install Pack; Android loading screen and GPU drivers
+
+- `src/main/texture_pack_installer.cpp` unpacks a Rice pack's .zip beside `texture_packs` and moves it in
+  whole. Only .png files named as Rice textures are taken; every folder and file name is made a
+  plain one, sizes are checked against what the zip says and the free space. Run with GCC's
+  sanitizers on good, damaged, encrypted and lying zips, names that point outside, names Windows
+  can't have, and a .rar; then from the menu on Linux with a stand-in for the desktop's file window
+  (install, replace, a zip with no textures). Not on Windows or Android.
+- The loading screen (rt64 0036, src/android/loading_screen.cpp, LoadingView.java) and custom GPU drivers
+  (plume 0015, src/android/android_gpu.cpp, GpuDriverInstaller.java, libadrenotools) come from the
+  owner's other ports. They compile into the APK, with libadrenotools' two hook libraries; not run
+  on a device here. The hooks have to be in Gradle's `targets`, or the APK is made without them.
+
+## Gray and white side bars
+
+- In widescreen the title, stage select, score and stage-end screens had white or gray sides: they
+  clear the screen to that color, and their picture is only 320 wide. Five overlays (six in the USA
+  and European versions) now clear to black: "Side bars" in `bmh.*.toml`. Compared before and after;
+  the pictures themselves are the same.
