@@ -29,15 +29,18 @@ namespace {
         BUTTON_Z,
         BUTTON_R,
         BUTTON_START,
+        BUTTON_C_LEFT, // look around, standing still
+        BUTTON_C_UP,
+        BUTTON_C_RIGHT,
         BUTTON_MENU,  // a tap button: opens the settings menu (Java sends Escape)
         BUTTON_COUNT
     };
 
     // libultra's controller button bits.
-    constexpr uint16_t kA = 0x8000, kB = 0x4000, kZ = 0x2000, kStart = 0x1000, kR = 0x0010;
-    constexpr uint16_t kN64Bits[] = { kA, kB, kZ, kR, kStart };
+    constexpr uint16_t kA = 0x8000, kB = 0x4000, kZ = 0x2000, kStart = 0x1000, kR = 0x0010, kCUp = 0x0008, kCLeft = 0x0002, kCRight = 0x0001;
+    constexpr uint16_t kN64Bits[] = { kA, kB, kZ, kR, kStart, kCLeft, kCUp, kCRight };
 
-    const char* const kLabels[BUTTON_COUNT] = { "A", "B", "Z", "R", "START", "MENU" };
+    const char* const kLabels[BUTTON_COUNT] = { "A", "B", "Z", "R", "START", "C\u2190", "C\u2191", "C\u2192", "MENU" };
 
     std::atomic<uint32_t> held_buttons{ 0 };
     // The stick, -1 to 1 each way (y up).
@@ -104,8 +107,8 @@ namespace {
         }
     }
 
-    // The stick bottom left; A and B bottom right, A the larger, with Z and R above them; MENU and
-    // START top centre (lower down they cover the HUD). Sizes follow the screen height and the
+    // The stick bottom left; A and B bottom right, A the larger, with Z and R above them and
+    // the C buttons over those; MENU and START top centre (lower down they cover the HUD). Sizes follow the screen height and the
     // Size setting.
     void layout(int width, int height) {
         const float w = (float)width;
@@ -126,6 +129,13 @@ namespace {
         set_button(BUTTON_B, w - m - big - gap - c, h - m - c - big * 0.35f, c, c);
         set_button(BUTTON_Z, w - m - big - gap - c, h - m - big - gap - c * 0.6f - big * 0.35f, c, c * 0.6f);
         set_button(BUTTON_R, w - m - big, h - m - big - gap - c * 0.6f, big, c * 0.6f);
+
+        const float left = w - m - big - gap - c;
+        const float third = (c + gap + big - gap * 2.0f) / 3.0f;
+        const float above = h - m - big - gap - c * 0.6f - big * 0.35f - gap - c * 0.6f;
+        set_button(BUTTON_C_LEFT, left, above, third, c * 0.6f);
+        set_button(BUTTON_C_UP, left + third + gap, above, third, c * 0.6f);
+        set_button(BUTTON_C_RIGHT, left + (third + gap) * 2.0f, above, third, c * 0.6f);
 
         set_button(BUTTON_MENU, w * 0.5f - c * 1.4f - gap * 0.5f, m, c * 1.4f, c * 0.6f);
         set_button(BUTTON_START, w * 0.5f + gap * 0.5f, m, c * 1.4f, c * 0.6f);

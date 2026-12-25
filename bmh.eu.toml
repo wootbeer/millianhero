@@ -295,6 +295,13 @@ func = "eu_func_8002599C"
 before_vram = 0x8002599C
 text = "bmh_cheat_save_stats(rdram, (int32_t)ctx->r4); // bmh: cheats"
 
+# Save files whose bomb or fire power is past what the game allows (the Max hacks): the game takes
+# such a file for a damaged one and shows NO FILE. Put right before its check looks.
+[[patches.hook]]
+func = "eu_func_80025A2C"
+before_vram = 0x80025A2C
+text = "bmh_cheat_repair_file(rdram, (int32_t)ctx->r4); // bmh: cheats"
+
 # --- Side bars ------------------------------------------------------------------
 # Menus whose picture is 320 wide clear the screen to gray or white first, which the picture hides
 # on a TV. In a wider window the sides showed it: black instead.

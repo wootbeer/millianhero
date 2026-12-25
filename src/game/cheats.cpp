@@ -574,9 +574,34 @@ namespace {
         0x80165241, // gems
     };
 
+    constexpr uint32_t kJpSaveFiles = 0x800572F0;
+
+    uint32_t file_at(int32_t file) {
+        const bmh::Version version = bmh::running_version();
+        const uint32_t files = version == bmh::Version::JP ? kJpSaveFiles
+            : version == bmh::Version::EU ? bmh::eu_address(kUsSaveFiles) : kUsSaveFiles;
+        return files + (uint32_t)file * 0x78;
+    }
+
     uint32_t stats_at(int32_t file) {
-        const uint32_t files = bmh::running_version() == bmh::Version::EU ? bmh::eu_address(kUsSaveFiles) : kUsSaveFiles;
-        return files + (uint32_t)file * 0x78 + 0x4C;
+        return file_at(file) + 0x4C;
+    }
+
+    // The most the game's check of a file takes for each (func_80025A1C): past
+    // it, the whole file is taken for a damaged one.
+    constexpr uint8_t kMostStats[5] = { 8, 8, 3, 3, 199 };
+
+    // Whether anything was past its limit.
+    bool limit_stats(uint8_t* rdram, int32_t file) {
+        bool changed = false;
+        for (int i = 0; i < 5; i++) {
+            uint8_t& v = rdram[(stats_at(file) + i - 0x80000000u) ^ 3];
+            if (v > kMostStats[i]) {
+                v = kMostStats[i];
+                changed = true;
+            }
+        }
+        return changed;
     }
 }
 
@@ -609,5 +634,32 @@ extern "C" void bmh_cheat_save_stats(uint8_t* rdram, int32_t file) {
     }
     for (int i = 0; i < 5; i++) {
         rdram[(stats_at(file) + i - 0x80000000u) ^ 3] = rdram[(kUsStats[i] - 0x80000000u) ^ 3];
+    }
+    limit_stats(rdram, file);
+}
+
+extern "C" void bmh_cheat_limit_saved_stats(uint8_t* rdram, int32_t file) {
+    if (file >= 0 && file < 4) {
+        limit_stats(rdram, file);
+    }
+}
+
+// Files saved with the Max hacks before the limits above were kept: only one
+// whose byte sum is right (0x6F of the first 0x6F bytes) is touched.
+extern "C" void bmh_cheat_repair_file(uint8_t* rdram, int32_t file) {
+    if (file < 0 || file >= 4) {
+        return;
+    }
+    auto at = [&](uint32_t i) -> uint8_t& { return rdram[(file_at(file) + i - 0x80000000u) ^ 3]; };
+    auto sum = [&] {
+        uint8_t ret = 0;
+        for (uint32_t i = 0; i < 0x6F; i++) {
+            ret = (uint8_t)(ret + at(i));
+        }
+        return ret;
+    };
+    if (sum() == at(0x6F) && limit_stats(rdram, file)) {
+        at(0x6F) = sum();
+        std::fprintf(stderr, "[BMH] save file %d: bomb, fire or health past the game's limit, put right\n", (int)file + 1);
     }
 }

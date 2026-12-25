@@ -494,6 +494,8 @@ public class BMHActivity extends SDLActivity implements InputManager.InputDevice
             Log.e(TAG, "Couldn't install the GPU driver", e);
             String why = e.getMessage();
             return "error:" + (why == null || why.isEmpty() ? "it couldn't be read" : why);
+        } catch (OutOfMemoryError e) { // the driver is read whole: a huge file picked by mistake
+            return "error:it's too large";
         }
     }
 

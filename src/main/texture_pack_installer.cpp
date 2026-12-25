@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <system_error>
@@ -50,8 +52,33 @@ namespace {
         return text;
     }
 
+    // Bytes that aren't UTF-8 (older zips name files in the PC's own encoding, such as Shift-JIS)
+    // made '_': Windows can't make a path of them, and throws. The texture's hash is always ASCII.
+    void only_utf8(std::string& name) {
+        size_t i = 0;
+        while (i < name.size()) {
+            const unsigned char c = (unsigned char)name[i];
+            const size_t more = c < 0x80 ? 0 : c >= 0xC2 && c <= 0xDF ? 1 : c >= 0xE0 && c <= 0xEF ? 2 : c >= 0xF0 && c <= 0xF4 ? 3 : SIZE_MAX;
+            bool good = more != SIZE_MAX && i + more < name.size();
+            for (size_t k = 1; good && k <= more; k++) {
+                good = ((unsigned char)name[i + k] & 0xC0) == 0x80;
+            }
+            if (good && more >= 2) {
+                // Overlong forms, surrogates and past U+10FFFF.
+                const unsigned char d = (unsigned char)name[i + 1];
+                good = !(c == 0xE0 && d < 0xA0) && !(c == 0xED && d > 0x9F) && !(c == 0xF0 && d < 0x90) && !(c == 0xF4 && d > 0x8F);
+            }
+            if (!good) {
+                name[i++] = '_';
+                continue;
+            }
+            i += more + 1;
+        }
+    }
+
     // One file or folder name that every system takes, or "" for one to leave out.
     std::string safe_name(std::string name) {
+        only_utf8(name);
         for (char& c : name) {
             if ((unsigned char)c < 0x20 || c == 0x7F || std::string("<>:\"/\\|?*").find(c) != std::string::npos) {
                 c = '_';
@@ -158,7 +185,15 @@ namespace {
             // Unpacked next to the packs' folder, so a pack is only ever there whole.
             fs::path unpacked = packs_dir;
             unpacked += "_new";
-            uint32_t count = bmh::texture_packs::extract(zip_path, unpacked, error);
+            uint32_t count = 0;
+            try {
+                count = bmh::texture_packs::extract(zip_path, unpacked, error);
+            }
+            catch (const std::exception& e) { // out of memory, or a name the system won't take
+                printf("[BMH] texture pack: %s\n", e.what());
+                error = "the .zip couldn't be read";
+                fs::remove_all(unpacked, ec);
+            }
             if (count != 0) {
                 fs::path target = packs_dir / utf8_path(name);
                 fs::create_directories(packs_dir, ec);

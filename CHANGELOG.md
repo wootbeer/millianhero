@@ -86,6 +86,13 @@
   tried on a device yet.
 
 ### Fixed
+- **Lost saves with the Max hacks:** a file saved with Bomb Power or Fire Power
+  on Max (the Japanese version, or Keep Stats Between Sessions on) showed as NO
+  FILE from the next start, and a new game would have replaced it. The saved
+  values now stay within the game's limits, and a file this happened to is back.
+- Android: the on-screen buttons have C-left, C-up and C-right, to look around.
+- Install Pack: a .zip with file names in an old Japanese encoding could close
+  the game on Windows.
 - White or gray bars beside the title, stage select, score and stage-end
   screens in widescreen: they're black now.
 - RT64 texture packs (`.rtz`) installed but never loaded or showed in the Mods

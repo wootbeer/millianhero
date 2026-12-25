@@ -73,6 +73,10 @@ void bmh_cheat_level_chosen(uint8_t* rdram, uint32_t level);
 // the file number.
 void bmh_cheat_load_stats(uint8_t* rdram, int32_t file);
 void bmh_cheat_save_stats(uint8_t* rdram, int32_t file);
+// The stats just put in a save file, within what the game's check of a file takes.
+void bmh_cheat_limit_saved_stats(uint8_t* rdram, int32_t file);
+// Before the game checks a save file: one that is sound but for bomb or fire power past the limit.
+void bmh_cheat_repair_file(uint8_t* rdram, int32_t file);
 
 // src/game/coop.cpp: around the player's update in a stage.
 void bmh_coop_before_player(uint8_t* rdram, void* ctx);

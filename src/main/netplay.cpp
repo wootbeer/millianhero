@@ -1382,7 +1382,7 @@ namespace {
                 if (peer.has_pak) {
                     expect_pak(peer.id, peer.pak_hash);
                 }
-                net_log("player %d connected%s", port + 1, peer.has_pak ? ", with a Controller Pak" : "");
+                net_log("player %d connected%s", port + 1, peer.has_pak ? ", with a save" : "");
                 // A session already playing (BMH_NETPLAY): the joiner's
                 // controls on their port.
                 if (enabled) {
@@ -1545,7 +1545,7 @@ namespace {
                     if (port == local) {
                         if (present != own_pak || (present && paks.hash[port] != own_pak_hash)) {
                             lobby = bmh::netplay::Lobby::Failed;
-                            lobby_error = "The host's game didn't get this player's Controller Pak right. Try joining again.";
+                            lobby_error = "The host's game didn't get this player's save right. Try joining again.";
                             return;
                         }
                         port_paks[port] = { present, joiner_id, own_pak_hash };

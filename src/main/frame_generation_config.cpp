@@ -114,8 +114,8 @@ void bmh::config::add_frame_generation_options(recomp::config::Config& graphics)
     graphics.add_enum_option(
         multiplier_id,
         "Lossless Scaling Multiplier",
-        "How many times the game's frame rate Lossless Scaling shows: at 30 fps, <b>2x</b> is 60, "
-        "<b>3x</b> 90 and <b>4x</b> 120.",
+        "How many times the game's frame rate Lossless Scaling shows: at 60 fps, <b>2x</b> is 120, "
+        "<b>3x</b> 180 and <b>4x</b> 240.",
         { {2u, "2x", "2x"}, {3u, "3x", "3x"}, {4u, "4x", "4x"} },
         2u
     );

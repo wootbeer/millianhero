@@ -422,3 +422,15 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
 - The machine couldn't draw 240 a second: 60 to 90 pictures a second were shown in the stage, from
   about 40 game pictures, so the in-between frames were on and the times held with drawing behind.
   Not measured: a real 120 Hz or faster display, and Lossless Scaling.
+
+## Saved stats past the game's limits
+
+- The game's check of a save file (func_80025A1C, Japan func_8002592C) takes bomb and fire power
+  below 4, health and max health below 9 and gems below 200; any other makes the file read as damaged:
+  NO FILE. The Max hacks set 8, and the Japanese version saves it (so does Keep Stats elsewhere).
+- bmh_cheat_limit_saved_stats keeps to the limits as a file is saved, and bmh_cheat_repair_file puts
+  a file right before the check, only when its byte sum is right.
+- Checked: seen on Japan and USA with the old build (stage cleared with both hacks on Max, then the
+  file screen after a restart); with the fix the file shows in all three versions, and the files the
+  old build saved are back in Japan and USA.
+- The touch controls' C buttons aren't tried on a device yet.
