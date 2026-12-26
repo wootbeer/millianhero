@@ -89,6 +89,11 @@ No release yet. Once there is one, it'll be on the
 
 For example, as Steam launch options:
 `--game us --fullscreen --set graphics.rr_option=display`.
+
+`--set` covers the General, Graphics, Sound, Co-op, Cheats and Hacks tabs (for
+example `--set coop.second_player=on`). The button mappings, the mods and their
+settings, and the Netplay screen's name, port and input delay are set in the menus.
+
 On Windows, run it from a command prompt to see `--list-settings` and `--help`.
 
 ## Controls

@@ -86,6 +86,7 @@
   tried on a device yet.
 
 ### Fixed
+- Command line: `--set` and `--list-settings` include the Co-op and Hacks tabs.
 - **Lost saves with the Max hacks:** a file saved with Bomb Power or Fire Power
   on Max (the Japanese version, or Keep Stats Between Sessions on) showed as NO
   FILE from the next start, and a new game would have replaced it. The saved

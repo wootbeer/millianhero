@@ -46,7 +46,7 @@ namespace {
 
     // The settings tabs, in the menu's order (Android's Touch tab included there).
     std::vector<std::string> config_ids() {
-        std::vector<std::string> ids = { "general", "graphics", "sound", "enhancements", "cheats" };
+        std::vector<std::string> ids = { "general", "graphics", "sound", "coop", "cheats", "hacks" };
 #if defined(__ANDROID__)
         ids.push_back("touch_controls");
 #endif
