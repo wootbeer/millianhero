@@ -86,6 +86,7 @@
   tried on a device yet.
 
 ### Fixed
+- Co-op: the bomb and fire rows had player 2 on top, the health rows player 1. Player 1 is now first in both.
 - Building with game code generated before a pull now stops with what to do. It
   used to build and run, with the changes since then missing (smooth movement,
   co-op). A ROM loaded into the game in the build folder is used to regenerate it.

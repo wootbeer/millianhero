@@ -67,6 +67,7 @@ namespace {
     enum class Align { None, Left, Right };
 
     bool in_hud = false;
+    bool drawing_player2 = false;
     Align emitted = Align::None;
     bool scissor_pushed = false;
 
@@ -134,15 +135,26 @@ extern "C" void bmh_hud_begin(uint8_t* rdram, void* ctx) {
 }
 
 extern "C" void bmh_hud_element(uint8_t* rdram, void* ctx, int x) {
-    (void)ctx;
     if (!in_hud) {
         return;
+    }
+    // Co-op: the game's bomb and fire row is player 1's, and goes up to make room for player 2's
+    // under it. The sprite helper has x and y in a1 and a2, the number's in a2 and a3.
+    if (!drawing_player2 && x >= 0xE0 && bmh::coop::hud_shown(rdram)) {
+        recomp_context* game = static_cast<recomp_context*>(ctx);
+        gpr& y = (int32_t)game->r5 == x ? game->r6 : game->r7;
+        const int from_top = (int32_t)y - bmh::hud::slide(rdram);
+        if (from_top >= 0xB8 && from_top < 0xD8) {
+            y = (gpr)((int32_t)y - bmh::coop::kHudRow);
+        }
     }
     emit(rdram, x < 160 ? Align::Left : Align::Right);
 }
 
 extern "C" void bmh_hud_end(uint8_t* rdram, void* ctx) {
+    drawing_player2 = true;
     bmh::coop::draw_hud(rdram, static_cast<recomp_context*>(ctx));
+    drawing_player2 = false;
     emit(rdram, Align::None);
     in_hud = false;
 }

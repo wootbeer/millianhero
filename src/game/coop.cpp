@@ -899,9 +899,14 @@ void bmh::coop::take_over_player1() {
     takeover_requested.store(true);
 }
 
+bool bmh::coop::hud_shown(uint8_t* rdram) {
+    const Places* at = places();
+    return at != nullptr && p2.status != Status::Out && !p2.state.bytes.empty() && byte_at(rdram, at->hud_shown) != 0;
+}
+
 void bmh::coop::draw_hud(uint8_t* rdram, recomp_context* ctx) {
     const Places* at = places();
-    if (at == nullptr || p2.status == Status::Out || p2.state.bytes.empty() || byte_at(rdram, at->hud_shown) == 0) {
+    if (!hud_shown(rdram)) {
         return;
     }
     const int slide = bmh::hud::slide(rdram);
@@ -926,9 +931,9 @@ void bmh::coop::draw_hud(uint8_t* rdram, recomp_context* ctx) {
         }
     }
 
-    // Bomb and fire power: player 2's above player 1's, each numbered.
-    const int y = 0xC0 - 20 + slide;
-    bmh::hud::draw_number(rdram, ctx, 1, 0xE2, 0xC4 + slide, 1);
+    // Bomb and fire power: player 2's under player 1's (moved up in hud.cpp), each numbered.
+    const int y = 0xC0 + slide;
+    bmh::hud::draw_number(rdram, ctx, 1, 0xE2, y + 4 - kHudRow, 1);
     bmh::hud::draw_number(rdram, ctx, 2, 0xE2, y + 4, 1);
     bmh::hud::draw_sprite(rdram, ctx, kBomb, 0xF0, y);
     bmh::hud::draw_number(rdram, ctx, p2_bombs[0] + 1, 0xF4, y + 4, 1);
