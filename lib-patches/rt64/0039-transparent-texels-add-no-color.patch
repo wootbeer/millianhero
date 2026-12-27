@@ -1,0 +1,252 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6655373..ed35697 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -17,21 +17,27 @@ if (NOT ${RT64_STATIC})
+     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+ endif()
+ 
++# What the shaders include, which their commands depend on along with the shader itself: a change in
++# one of these has to compile them again.
++file(GLOB RT64_SHADER_INCLUDES CONFIGURE_DEPENDS
++    "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/*.hlsli"
++    "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.h")
++
+ function(preprocess INFILE OUTFILE OPTIONS)
+     if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+         if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+             add_custom_command(OUTPUT ${OUTFILE}
+                 COMMAND clang -x c -E -P ${INFILE} -o ${OUTFILE} ${OPTIONS}
+-                DEPENDS ${INFILE})
++                DEPENDS ${INFILE} ${RT64_SHADER_INCLUDES})
+         else()
+             add_custom_command(OUTPUT ${OUTFILE}
+                 COMMAND ${CMAKE_CXX_COMPILER} /Zs /EP ${INFILE} ${OPTIONS} > ${OUTFILE}
+-                DEPENDS ${INFILE})
++                DEPENDS ${INFILE} ${RT64_SHADER_INCLUDES})
+         endif()
+     else()
+         add_custom_command(OUTPUT ${OUTFILE}
+             COMMAND ${CMAKE_CXX_COMPILER} -x c -E -P ${INFILE} -o ${OUTFILE} ${OPTIONS}
+-            DEPENDS ${INFILE})
++            DEPENDS ${INFILE} ${RT64_SHADER_INCLUDES})
+     endif()
+ endfunction()
+ 
+@@ -127,7 +133,7 @@ set (DXC_RT_OPTS "${DXC_COMMON_OPTS}" "-D" "RT_SHADER" "-T" "lib_6_3" "-fspv-tar
+ function(build_shader_spirv_impl TARGETOBJ FILENAME TARGET_NAME OUTNAME)
+     add_custom_command(OUTPUT ${OUTNAME}.spv
+         COMMAND ${DXC} ${DXC_SPV_OPTS} ${ARGN} ${FILENAME} /Fo ${OUTNAME}.spv
+-        DEPENDS ${FILENAME})
++        DEPENDS ${FILENAME} ${RT64_SHADER_INCLUDES})
+     add_custom_command(OUTPUT ${OUTNAME}.spirv.c
+         COMMAND file_to_c ${OUTNAME}.spv ${TARGET_NAME}BlobSPIRV ${OUTNAME}.spirv.c ${OUTNAME}.spirv.h
+         DEPENDS ${OUTNAME}.spv file_to_c
+@@ -138,7 +144,7 @@ endfunction()
+ function(build_shader_dxil_impl TARGETOBJ FILENAME TARGET_NAME OUTNAME)
+     add_custom_command(OUTPUT ${OUTNAME}.dxil
+         COMMAND ${DXC} ${DXC_DXIL_OPTS} ${ARGN} ${FILENAME} /Fo ${OUTNAME}.dxil
+-        DEPENDS ${FILENAME})
++        DEPENDS ${FILENAME} ${RT64_SHADER_INCLUDES})
+     add_custom_command(OUTPUT ${OUTNAME}.dxil.c
+         COMMAND file_to_c ${OUTNAME}.dxil ${TARGET_NAME}BlobDXIL ${OUTNAME}.dxil.c ${OUTNAME}.dxil.h
+         DEPENDS ${OUTNAME}.dxil file_to_c
+@@ -149,7 +155,7 @@ endfunction()
+ function(build_shader_msl_impl TARGETOBJ FILENAME TARGET_NAME OUTNAME)
+     add_custom_command(OUTPUT ${OUTNAME}.spv
+             COMMAND ${DXC} ${DXC_SPV_OPTS} ${ARGN} ${FILENAME} /Fo ${OUTNAME}.spv
+-            DEPENDS ${FILENAME})
++            DEPENDS ${FILENAME} ${RT64_SHADER_INCLUDES})
+     add_custom_command(OUTPUT ${OUTNAME}.metal
+             COMMAND spirv_cross_msl ${OUTNAME}.spv ${OUTNAME}.metal
+             DEPENDS ${OUTNAME}.spv spirv_cross_msl)
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+index c1b1579..75962b5 100644
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -145,6 +145,7 @@ namespace RT64 {
+         uint32_t tlut;
+         interop::int2 minTexcoord;
+         interop::int2 maxTexcoord;
++        interop::int2 rectMaxTexel; // Recomp: the last texels rectangles show. INT_MIN if there are none, INT_MAX for no limit.
+         bool syncRequired;
+         bool tileCopyUsed;
+         uint16_t tileCopyWidth;
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+index 4cf64eb..63def33 100644
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -1307,6 +1307,30 @@ namespace RT64 {
+ 
+         // Update the tracked texcoords for the used tiles. Use scissor intersection to figure out 
+         // what the bounds of the real sampling will be if necessary.
++        // Recomp: remember the last texels this shows, see where the tiles are validated. Tall images are drawn in strips
++        // whose extra row is the first one of the next strip, and filtering needs it or there'd be a seam. So the limit is
++        // taken back once another rectangle continues where this one ends.
++        const uint32_t tileIndex = state->drawCall.tileIndex;
++        const uint32_t tileCount = state->drawCall.tileCount;
++        const bool continuesStrip = (strip.workloadId == workload.workloadId) && (strip.ulx == ulx) && (strip.lrx == lrx) && (strip.lry == uly);
++        for (uint32_t t = 0; continuesStrip && (t < strip.tileCount) && ((strip.tileIndex + t) < workload.drawData.callTiles.size()); t++) {
++            workload.drawData.callTiles[strip.tileIndex + t].rectMaxTexel.y = INT_MAX;
++        }
++
++        auto lastTexel = [](int32_t start, int32_t step, int32_t size) {
++            // Start is in 1/32 of a texel, step in 1/1024 of a texel for each pixel and size in 1/4 of a pixel.
++            return int32_t(ceilf(start / 32.0f + (step / 1024.0f) * (size / 4.0f))) - 1;
++        };
++
++        const bool forward = !flip && (dsdx > 0) && (dtdy > 0);
++        for (uint32_t t = 0; t < tileCount; t++) {
++            auto &rectMaxTexel = workload.drawData.callTiles[tileIndex + t].rectMaxTexel;
++            rectMaxTexel.x = std::max(rectMaxTexel.x, forward ? lastTexel(uls, dsdx, lrx - ulx) : INT_MAX);
++            rectMaxTexel.y = std::max(rectMaxTexel.y, forward ? lastTexel(ult, dtdy, lry - uly) : INT_MAX);
++        }
++
++        strip = { workload.workloadId, tileIndex, tileCount, ulx, lrx, lry };
++
+         const bool computeIntersection = !scissorRect.isNull() && !scissorRect.fullyInside(drawRect);
+         if (computeIntersection) {
+             const FixedRect intersectionRect = scissorRect.intersection(drawRect);
+diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
+index cb7a2f3..1c8f26f 100644
+--- a/src/hle/rt64_rdp.h
++++ b/src/hle/rt64_rdp.h
+@@ -216,5 +216,15 @@ namespace RT64 {
+         void drawTexRect(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, uint8_t tile, int16_t uls, int16_t ult, int16_t dsdx, int16_t dtdy, bool flip);
+         void drawTexRect(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, uint8_t tile, int16_t uls, int16_t ult, int16_t dsdx, int16_t dtdy, bool flip, const ExtendedAlignment &extAlignment);
+         void updateCallTexcoords(float u, float v);
++
++        // Recomp: the last rectangle drawn, to tell which ones are strips of the same image.
++        struct {
++            uint64_t workloadId = UINT64_MAX;
++            uint32_t tileIndex = 0;
++            uint32_t tileCount = 0;
++            int32_t ulx = 0;
++            int32_t lrx = 0;
++            int32_t lry = 0;
++        } strip;
+     };
+ };
+\ No newline at end of file
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index 11bce2f..06ef39f 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -275,6 +275,7 @@ namespace RT64 {
+                     dstCallTile.tlut = rdp->otherMode.textLUT();
+                     dstCallTile.minTexcoord = { INT_MAX, INT_MAX };
+                     dstCallTile.maxTexcoord = { INT_MIN, INT_MIN };
++                    dstCallTile.rectMaxTexel = { INT_MIN, INT_MIN };
+ 
+                     // Determine the line width that guarantees image alignment for this tile.
+                     const bool RGBA32 = (tile.siz == G_IM_SIZ_32b) && (tile.fmt == G_IM_FMT_RGBA);
+@@ -839,6 +840,27 @@ namespace RT64 {
+                 continue;
+             }
+ 
++            // Recomp: the game sets the size of its tiles one texel too large. The console never shows that texel, as it
++            // draws these rectangles one texel to a pixel, but filtering at a higher resolution reads it and draws a line
++            // of whatever is beside the image in memory.
++            {
++                const auto &loadTile = callTile.loadTile;
++                auto &rdpTile = workload.drawData.rdpTiles[t];
++                bool limited = false;
++                auto limit = [&](float &lr, int32_t maxTexel, uint8_t cm, uint8_t shift, uint16_t ul) {
++                    const bool used = (maxTexel != INT_MIN) && (maxTexel != INT_MAX);
++                    if (used && (cm & G_TX_CLAMP) && (shift == 0) && ((maxTexel * 4) >= ul) && ((maxTexel * 4) < lr)) {
++                        lr = float(maxTexel * 4);
++                        limited = true;
++                    }
++                };
++                limit(rdpTile.lrs, callTile.rectMaxTexel.x, rdpTile.cms, loadTile.shifts, loadTile.uls);
++                limit(rdpTile.lrt, callTile.rectMaxTexel.y, rdpTile.cmt, loadTile.shiftt, loadTile.ult);
++                if (limited) {
++                    rdpTile.nativeSampler = NATIVE_SAMPLER_NONE;
++                }
++            }
++
+             if (warningsEnabled) {
+                 const auto &loadTile = callTile.loadTile;
+ 
+diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
+index 1ceb2ce..8823d6e 100644
+--- a/src/shaders/TextureSampler.hlsli
++++ b/src/shaders/TextureSampler.hlsli
+@@ -139,7 +139,24 @@ float4 sampleTextureNative(Texture2D texture, uint nativeSampler, int2 texelBase
+     }
+ }
+ 
+-float4 sampleTextureLevel(const RDPTile rdpTile, const GPUTile gpuTile, bool filterBilerp, bool filterAverage, bool linearFiltering, float2 uvCoord, uint tlut, bool canDecodeTMEM, uint mipLevel, bool usesHDR) {
++float4 filterSamples(float4 sample00, float4 sample01, float4 sample10, float4 sample11, float2 fracPart, bool filterAverage, bool linearFiltering) {
++    if (linearFiltering) {
++        return lerp(lerp(sample00, sample10, fracPart.x), lerp(sample01, sample11, fracPart.x), fracPart.y);
++    }
++
++    const bool useAverage = filterAverage && all(abs(fracPart - 0.5f) <= (1.0f / LowPrecision));
++    if (useAverage) {
++        return (sample00 + sample01 + sample10 + sample11) / 4.0f;
++    }
++
++    // Originally written by ArthurCarvalho
++    // Sourced from https://www.emutalk.net/threads/emulating-nintendo-64-3-sample-bilinear-filtering-using-shaders.54215/
++    float4 tri0 = lerp(sample00, sample10, fracPart.x) + (sample01 - sample00) * fracPart.y;
++    float4 tri1 = lerp(sample11, sample01, 1.0f - fracPart.x) + (sample10 - sample11) * (1.0f - fracPart.y);
++    return lerp(tri0, tri1, step(1.0f, fracPart.x + fracPart.y));
++}
++
++float4 sampleTextureLevel(const RDPTile rdpTile, const GPUTile gpuTile, bool filterBilerp, bool filterAverage, bool linearFiltering, bool weighByAlpha, float2 uvCoord, uint tlut, bool canDecodeTMEM, uint mipLevel, bool usesHDR) {
+     float2 tcScale = gpuTile.tcScale;
+     float mipScale = float(1U << mipLevel);
+     uvCoord /= mipScale;
+@@ -189,25 +206,17 @@ float4 sampleTextureLevel(const RDPTile rdpTile, const GPUTile gpuTile, bool fil
+     float4 sample00 = samples[0];
+     if (filtering) {
+         float2 fracPart = uvCoord - texelBaseInt;
+-        float4 sample01 = samples[1];
+-        float4 sample10 = samples[2];
+-        float4 sample11 = samples[3];
+-        if (linearFiltering) {
+-            return lerp(lerp(sample00, sample10, fracPart.x), lerp(sample01, sample11, fracPart.x), fracPart.y);
+-        }
+-        else {
+-            const bool useAverage = filterAverage && all(abs(fracPart - 0.5f) <= (1.0f / LowPrecision));
+-            if (filterAverage && useAverage) {
+-                return (sample00 + sample01 + sample10 + sample11) / 4.0f;
+-            }
+-            else {
+-            // Originally written by ArthurCarvalho
+-            // Sourced from https://www.emutalk.net/threads/emulating-nintendo-64-3-sample-bilinear-filtering-using-shaders.54215/
+-                float4 tri0 = lerp(sample00, sample10, fracPart.x) + (sample01 - sample00) * fracPart.y;
+-                float4 tri1 = lerp(sample11, sample01, 1.0f - fracPart.x) + (sample10 - sample11) * (1.0f - fracPart.y);
+-                return lerp(tri0, tri1, step(1.0f, fracPart.x + fracPart.y));
++        float4 filtered = filterSamples(sample00, samples[1], samples[2], samples[3], fracPart, filterAverage, linearFiltering);
++        if (weighByAlpha) {
++            // What color a texel has where it's transparent isn't meant to be seen, but filtering would mix it into
++            // the texels beside it: a line around sprites drawn at more than their own resolution.
++            float4 weighed = filterSamples(float4(sample00.rgb * sample00.a, sample00.a), float4(samples[1].rgb * samples[1].a, samples[1].a),
++                float4(samples[2].rgb * samples[2].a, samples[2].a), float4(samples[3].rgb * samples[3].a, samples[3].a), fracPart, filterAverage, linearFiltering);
++            if (weighed.a > (1.0f / 512.0f)) {
++                filtered.rgb = saturate(weighed.rgb / weighed.a);
+             }
+         }
++        return filtered;
+     }
+     else {
+         return sample00;
+@@ -326,13 +335,13 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
+ #if USE_FOR_LOOPS
+     [unroll]
+     for (uint i = 0; i < numRDPSamples; i++) {
+-        textureSamples[i] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, uvCoord, tlut, canDecodeTMEM, RDPMipLevels[i], usesHDR);
++        textureSamples[i] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags), uvCoord, tlut, canDecodeTMEM, RDPMipLevels[i], usesHDR);
+     }
+ #else
+-    textureSamples[0] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, uvCoord, tlut, canDecodeTMEM, RDPMipLevels[0], usesHDR);
++    textureSamples[0] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags), uvCoord, tlut, canDecodeTMEM, RDPMipLevels[0], usesHDR);
+     
+     if (numRDPSamples > 1) {
+-        textureSamples[1] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, uvCoord, tlut, canDecodeTMEM, RDPMipLevels[1], usesHDR);
++        textureSamples[1] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags), uvCoord, tlut, canDecodeTMEM, RDPMipLevels[1], usesHDR);
+     }
+ #endif
+ 

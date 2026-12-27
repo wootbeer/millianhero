@@ -88,6 +88,7 @@
   tried on a device yet.
 
 ### Fixed
+- Thin blue lines around and beside sprites in the menus above the original resolution, as on the stage select.
 - Co-op: in stages that start in a narrow place, player 2 came in on top of the walls.
 - Co-op: the bomb and fire rows had player 2 on top, the health rows player 1. Player 1 is now first in both.
 - Building with game code generated before a pull now stops with what to do. It
