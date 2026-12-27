@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Keep Player 2 in View (Co-op tab, off by default): player 2 stops at the picture's edge until player 1 moves the camera.
 - The European version, from its own ROM, with everything the USA version has:
   cheats, hacks, co-op, netplay (tagged EU in the public games) and the
   widescreen HUD and sky. It runs at 50 frames a second, as on a European N64.

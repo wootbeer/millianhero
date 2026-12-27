@@ -32,12 +32,15 @@
 #include <vector>
 
 #include "recomp.h"
+#include "recompui/recompui.h"
+#include "ultramodern/config.hpp"
 
 #include "bmh_recomp_hooks.h"
 #include "bmh_config.h"
 #include "bmh_coop.h"
 #include "bmh_debug_log.h"
 #include "bmh_hud.h"
+#include "bmh_netplay.h"
 #include "bmh_player_colors.h"
 #include "bmh_second_player.h"
 #include "bmh_versions.h"
@@ -344,6 +347,21 @@ namespace {
         return a;
     }
 
+    // The camera, the same in every version: x to z each.
+    constexpr uint32_t view_at = 0x8016E140, view_eye = 0x8016E14C, view_up = 0x8016E164;
+
+    // The 3D view's width over its height. In netplay 4:3, which every window shows.
+    double view_ratio() {
+        constexpr double original = 4.0 / 3.0;
+        if (bmh::netplay::active() ||
+            ultramodern::renderer::get_graphics_config().ar_option == ultramodern::renderer::AspectRatio::Original) {
+            return original;
+        }
+        int width = 0, height = 0;
+        recompui::get_window_size(width, height);
+        return width > 0 && height > 0 ? std::max(original, (double)width / height) : original;
+    }
+
     bool shared_health() {
         return bmh::config::get_coop_shared_health();
     }
@@ -391,6 +409,9 @@ namespace {
         int updates = 0; // in this stage
         int down_updates = 0;
         uint8_t form = 0; // the player's form (vehicle) it joined in
+        // Keep Player 2 in View: where it was at the last update, and the height of the ground it was last on.
+        double last[3] = {};
+        double ground = 0;
         Snapshot state;
         bool bombs[bomb_count] = {}; // the bombs player 2 made
         bool blasts[blast_count] = {}; // and their blasts
@@ -460,6 +481,137 @@ namespace {
     bool debug_positions() {
         static const bool on = bmh::debug_log_enabled() && std::getenv("BMH_DEBUG_COOP_POS") != nullptr;
         return on;
+    }
+
+    // Every 30 updates, or BMH_DEBUG_COOP_POS's number if it's more than 1 (or 0: every one).
+    int debug_position_every() {
+        static const int every = [] {
+            const int v = std::atoi(std::getenv("BMH_DEBUG_COOP_POS"));
+            return v == 1 ? 30 : std::max(v, 1);
+        }();
+        return every;
+    }
+
+    // Keep Player 2 in View: takes the part of player 2's stick that would walk them (from x, y, z)
+    // over the picture's edge, so they stop there or slide along it. Only the stick, never the
+    // position, which the game's ground and walls have set. The same on every device in netplay,
+    // as in portable_sincos: +, -, *, / and sqrt.
+    void keep_in_view(uint8_t* rdram, double (&feet)[3], ActiveController& a) {
+        constexpr double tan_half_height = 0.46630765815499859; // of 50 degrees, the game's view
+        constexpr double brake = 1.5;     // the game's: how much slower each update without the stick
+        constexpr double side = 70;       // room for the body at the sides
+        constexpr double bottom = 20, top = -40; // for the feet at the bottom and the top
+        constexpr double behind = 100;    // this far out, the camera has left them: free to walk back
+
+        // The speed, none after coming back or a warp. In a jump the ground they left counts, or
+        // jumping would carry them over the bottom.
+        double speed[2] = { feet[0] - p2.last[0], feet[2] - p2.last[2] };
+        const bool moved_on = std::fabs(speed[0]) > 60 || std::fabs(speed[1]) > 60 || std::fabs(feet[1] - p2.last[1]) > 100;
+        if (moved_on) {
+            speed[0] = speed[1] = 0;
+        }
+        if (moved_on || feet[1] == p2.last[1] || feet[1] < p2.ground) {
+            p2.ground = feet[1];
+        }
+        for (int i = 0; i < 3; i++) {
+            p2.last[i] = feet[i];
+        }
+        feet[1] = p2.ground;
+
+        const double length = std::sqrt((double)a.x * a.x + (double)a.y * a.y);
+        if (!(length > 0)) {
+            return;
+        }
+        auto normalize = [](double (&v)[3]) {
+            const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (!(l > 1e-6) || !std::isfinite(l)) {
+                return false;
+            }
+            for (double& c : v) {
+                c /= l;
+            }
+            return true;
+        };
+        auto cross = [](const double (&p)[3], const double (&q)[3], double (&out)[3]) {
+            out[0] = p[1] * q[2] - p[2] * q[1];
+            out[1] = p[2] * q[0] - p[0] * q[2];
+            out[2] = p[0] * q[1] - p[1] * q[0];
+        };
+        double eye[3], front[3], up[3], right[3];
+        for (uint32_t i = 0; i < 3; i++) {
+            eye[i] = readf(rdram, view_eye + i * 4);
+            front[i] = readf(rdram, view_at + i * 4) - eye[i];
+            up[i] = readf(rdram, view_up + i * 4);
+        }
+        if (!normalize(front)) {
+            return;
+        }
+        cross(front, up, right);
+        if (!normalize(right)) {
+            return;
+        }
+        cross(right, front, up);
+
+        // The picture's four edges, as planes through the eye: how far inside each one is.
+        struct Edge { double normal[3]; double room; };
+        const double wide = tan_half_height * view_ratio(), high = tan_half_height;
+        Edge edges[4] = { { {}, side }, { {}, side }, { {}, bottom }, { {}, top } };
+        for (int i = 0; i < 3; i++) {
+            edges[0].normal[i] = front[i] * wide + right[i];
+            edges[1].normal[i] = front[i] * wide - right[i];
+            edges[2].normal[i] = front[i] * high + up[i];
+            edges[3].normal[i] = front[i] * high - up[i];
+        }
+        double inside[4];
+        for (int e = 0; e < 4; e++) {
+            normalize(edges[e].normal);
+            inside[e] = -edges[e].room;
+            for (int i = 0; i < 3; i++) {
+                inside[e] += edges[e].normal[i] * (feet[i] - eye[i]);
+            }
+            if (!(inside[e] > -behind)) {
+                return;
+            }
+        }
+
+        if (debug_positions() && p2.updates % debug_position_every() == 0) {
+            std::fprintf(stderr, "[BMH COOP] view: eye %.0f %.0f %.0f, front %.2f %.2f %.2f, inside left %.0f right %.0f bottom %.0f top %.0f\n",
+                eye[0], eye[1], eye[2], front[0], front[1], front[2], inside[0], inside[1], inside[2], inside[3]);
+        }
+
+        // The stick walks right to +x and up to -z.
+        double x = a.x / length, z = -a.y / length;
+        // Whether they'd stop inside, let go of after one more update this way.
+        auto stays = [&](double push_x, double push_z) {
+            const double vx = speed[0] + push_x * brake, vz = speed[1] + push_z * brake;
+            const double updates = 1 + std::sqrt(vx * vx + vz * vz) / (2 * brake);
+            const double to_x = vx * updates, to_z = vz * updates;
+            for (int e = 0; e < 4; e++) {
+                const double out = edges[e].normal[0] * to_x + edges[e].normal[2] * to_z;
+                if (out < -1e-6 && inside[e] + out < 0) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (stays(x, z)) {
+            return;
+        }
+        // Over an edge: what's left of it across the picture or into it, if that stays inside, so
+        // they slide along the edge only when pushed that way too.
+        double across[3] = { right[0], 0, right[2] };
+        if (!normalize(across)) {
+            return;
+        }
+        const double by_x = x * across[0] + z * across[2], by_z = x * across[2] - z * across[0];
+        const double across_x = across[0] * by_x, across_z = across[2] * by_x;
+        const double into_x = across[2] * by_z, into_z = -across[0] * by_z;
+        const bool across_ok = by_x * by_x > 0.04 && stays(across_x, across_z);
+        const bool into_ok = by_z * by_z > 0.04 && stays(into_x, into_z);
+        x = across_ok ? across_x : into_ok ? into_x : 0;
+        z = across_ok ? across_z : into_ok ? into_z : 0;
+        a.x = (float)(x * length);
+        a.y = (float)(-z * length);
     }
 
     bool live() {
@@ -783,7 +935,12 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
     }
     const BlastsBefore blasts(rdram);
     as_player2(rdram, *at, p2.state, [&] {
-        load_active(rdram, *at, port2(rdram, *at));
+        ActiveController input = port2(rdram, *at);
+        if (p2.form == 0 && bmh::config::get_coop_player2_in_view()) {
+            double feet[3] = { readf(rdram, player_object), readf(rdram, player_object + 4), readf(rdram, player_object + 8) };
+            keep_in_view(rdram, feet, input);
+        }
+        load_active(rdram, *at, input);
         at->update(rdram, ctx);
     });
     blasts.mark_player2s(rdram);
@@ -794,7 +951,7 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
             p2.bombs[i] = true;
         }
     }
-    if (bmh::debug_log_enabled() && debug_positions() && p2.updates % 30 == 0) {
+    if (bmh::debug_log_enabled() && debug_positions() && p2.updates % debug_position_every() == 0) {
         // The snapshot holds the bytes in the game's order (big-endian).
         auto p2f = [&](uint32_t addr) {
             const uint8_t* b = p2.state.at_addr(*at, addr);

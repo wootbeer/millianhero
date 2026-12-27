@@ -639,7 +639,8 @@ static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out,
         bmh::second_player::update();
     }
     else if (player_index == 1) {
-        if (!bmh::second_player::joined()) {
+        static const bool scripted = std::getenv("BMH_DEBUG_INPUT2") != nullptr; // include/bmh_debug_log.h
+        if (!bmh::second_player::joined() && !scripted) {
             return false;
         }
     }

@@ -152,3 +152,9 @@ Power Gear changes the form mid-stage player 2 comes back beside player 1
 in the new one, so it never runs on another form's code (BMH_DEBUG_FORM,
 a USA test hook). The Co-op tab was checked on screen: its options save,
 and both players' colors (a preset and a custom hue) show in play.
+
+Keep Player 2 in View (Co-op tab; `keep_in_view` in src/game/coop.cpp): each update, player 2's
+stick is held back if it would have them stop outside the picture, from their speed and the game's
+braking (1.5 a frame each frame, from 18 at most). The camera is the game's own (eye 0x8016E14C,
+target 0x8016E140, up 0x8016E164, 50 degrees high, in every version); netplay uses 4:3, as the
+players' windows differ. On foot only. BMH_DEBUG_COOP_POS logs the room left to each edge.

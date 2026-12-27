@@ -16,6 +16,7 @@ namespace {
     const std::string player1_controls_id = "player1_controls";
     const std::string coop_health_id = "coop_health";
     const std::string coop_friendly_fire_id = "coop_friendly_fire";
+    const std::string coop_in_view_id = "coop_player2_in_view";
     const std::string color_id[2] = { "player1_color", "player2_color" };
     const std::string hue_id[2] = { "player1_hue", "player2_hue" };
 
@@ -116,6 +117,16 @@ void bmh::config::add_coop_tab() {
         "blasts hurt them either way, as with one player.",
         false
     );
+    coop.add_bool_option(
+        coop_in_view_id,
+        "Keep Player 2 in View",
+        "With a second player: player 2 can't walk out of the picture, and waits at its edge until "
+        "player 1 moves the camera. If the camera leaves player 2 behind, they can walk back freely."
+        "<br/><br/>"
+        "On foot only, not in the vehicle stages. In netplay the edges are those of a 4:3 picture, "
+        "which every player's window shows.",
+        false
+    );
 
     std::vector<recomp::config::ConfigOptionEnumOption> colors;
     const std::vector<std::string>& names = player_color_names();
@@ -182,6 +193,16 @@ bool bmh::config::get_coop_friendly_fire() {
     return std::get<bool>(recompui::config::get_config(coop_tab_id).get_option_value(coop_friendly_fire_id));
 }
 
+bool bmh::config::get_coop_player2_in_view() {
+    if (const SharedSettings* s = in_use()) {
+        return s->player2_in_view != 0;
+    }
+    if (!options_added) {
+        return false;
+    }
+    return std::get<bool>(recompui::config::get_config(coop_tab_id).get_option_value(coop_in_view_id));
+}
+
 uint32_t bmh::config::get_player_color(int player) {
     if (const SharedSettings* s = in_use()) {
         return s->color[player & 3];
@@ -206,6 +227,7 @@ bmh::config::SharedSettings bmh::config::get_shared_settings() {
     SharedSettings settings;
     settings.coop_health = get_coop_shared_health() ? 0u : 1u;
     settings.friendly_fire = get_coop_friendly_fire() ? 1u : 0u;
+    settings.player2_in_view = get_coop_player2_in_view() ? 1u : 0u;
     settings.english_text = get_english_text() && bmh::english_text::available() ? 1u : 0u;
     bmh::cheats::get_values(settings.cheats, kSharedCheats);
     for (int player = 0; player < 2; player++) {
@@ -229,6 +251,7 @@ std::string bmh::config::describe_shared_settings(const SharedSettings& settings
     std::string text;
     text += std::string("Co-op Health: ") + (settings.coop_health == 0 ? "Shared" : "Separate") + "\n";
     text += std::string("Friendly Fire: ") + (settings.friendly_fire != 0 ? "On" : "Off") + "\n";
+    text += std::string("Keep Player 2 in View: ") + (settings.player2_in_view != 0 ? "On" : "Off") + "\n";
     if (settings.english_text != 0) {
         text += "English Text (Japanese Version): On\n";
     }
