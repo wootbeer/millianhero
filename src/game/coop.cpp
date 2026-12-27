@@ -130,7 +130,7 @@ namespace {
         GameFunc update, draw, draw2, respawn, free_object, collide, damage, bombs, shadow, clear;
         // The player's own state. Not the heap: each player's model and
         // animation instances are its own allocations.
-        Range state[17];
+        Range state[57];
         uint32_t bomb_power, health, max_health, lives;
         uint32_t active_button, active_pressed, active_stick_x, active_stick_y, active_dir, active_dir_pressed;
         uint32_t camera_type, view_rot_y, game_paused;
@@ -140,6 +140,7 @@ namespace {
         // three story items (s8 each). At most 3 bytes each.
         Range stage_kept[2];
         uint32_t form;        // s8: the player's form, which vehicle (0: on foot)
+        uint32_t held_bomb;   // s16: the object of the bomb being held (0: none), in state
     };
 
     const Places us_places = {
@@ -163,6 +164,18 @@ namespace {
             { 0x80165258, 1 },         // the suit
             { 0x80165260, 1 },         // the see-through item
             { 0x80165268, 1 },         // the glove
+            // The rest of what only the player's own code keeps, and its respawn resets: the bomb it holds,
+            // kicks, ledges, slopes, water, how long it has stood idle.
+            { 0x8016E090, 1 }, { 0x8016E094, 1 }, { 0x8016E09C, 2 }, { 0x8016E0A4, 2 },
+            { 0x8016E0AC, 2 }, { 0x8016E0B4, 2 }, { 0x8016E0F8, 1 }, { 0x8016E100, 2 },
+            { 0x8016E108, 2 }, { 0x8016E118, 4 }, { 0x8016E21C, 2 }, { 0x8016E228, 1 },
+            { 0x8016E238, 4 }, { 0x8016E248, 1 }, { 0x8016E258, 4 }, { 0x8016E260, 4 },
+            { 0x8016E268, 1 }, { 0x8016E270, 4 }, { 0x8016E278, 4 }, { 0x8016E27D, 1 },
+            { 0x8016E288, 1 }, { 0x8016E298, 2 }, { 0x8016E2A8, 2 }, { 0x8016E2B8, 2 },
+            { 0x8016E2C0, 1 }, { 0x8016E2C8, 1 }, { 0x8016E2D8, 1 }, { 0x8016E2E8, 2 },
+            { 0x8016E2F8, 2 }, { 0x8016E308, 4 }, { 0x8016E318, 2 }, { 0x8016E338, 1 },
+            { 0x8016E340, 4 }, { 0x8016E348, 4 }, { 0x80165270, 2 }, { 0x80165278, 2 },
+            { 0x80165280, 2 }, { 0x80165288, 4 }, { 0x8016C290, 4 }, { 0x8016CA98, 4 },
         },
         0x8016523F, 0x80165244, 0x80165245, 0x80165243,
         0x8016E37E, 0x8016E384, 0x8016E38C, 0x8016E394, 0x8016E39C, 0x8016E3A0,
@@ -170,6 +183,7 @@ namespace {
         0x8016E3CC, 0x801779F8,
         { { 0x80165242, 1 }, { 0x80165246, 3 } },
         0x8016523E,
+        0x8016E100,
     };
     const Places jp_places = {
         jp_func_80087A24, jp_func_80087CE8, jp_func_80087E00, jp_func_80088638, jp_func_8001A728,
@@ -189,6 +203,17 @@ namespace {
             { 0x8016E0D0, 1 },
             { 0x8016E1B4, 1 },
             { 0x80165243, 4 },         // bomb type, suit, see-through, glove: one byte each here
+            // As in the USA version's.
+            { 0x80165280, 1 }, { 0x80165288, 1 }, { 0x8016C290, 2 }, { 0x8016CA98, 2 },
+            { 0x8016E080, 2 }, { 0x8016E088, 2 }, { 0x8016E094, 1 }, { 0x8016E09C, 2 },
+            { 0x8016E0A4, 2 }, { 0x8016E0F8, 4 }, { 0x8016E126, 2 }, { 0x8016E129, 1 },
+            { 0x8016E12C, 4 }, { 0x8016E139, 1 }, { 0x8016E21C, 4 }, { 0x8016E228, 4 },
+            { 0x8016E238, 1 }, { 0x8016E240, 4 }, { 0x8016E248, 4 }, { 0x8016E250, 1 },
+            { 0x8016E258, 1 }, { 0x8016E260, 2 }, { 0x8016E268, 2 }, { 0x8016E270, 2 },
+            { 0x8016E278, 1 }, { 0x8016E27A, 1 }, { 0x8016E288, 1 }, { 0x8016E298, 2 },
+            { 0x8016E2A8, 2 }, { 0x8016E2B8, 4 }, { 0x8016E2C0, 2 }, { 0x8016E2D8, 1 },
+            { 0x8016E2E8, 4 }, { 0x8016E2F8, 4 }, { 0x80165248, 2 }, { 0x8016524A, 2 },
+            { 0x80165250, 2 }, { 0x80165258, 4 }, { 0x80165260, 4 }, { 0x80165268, 4 },
         },
         0x80165239, 0x8016523E, 0x8016523F, 0x8016523D,
         0x8016E37E, 0x8016E382, 0x8016E388, 0x8016E390, 0x8016E398, 0x8016E3A0,
@@ -196,6 +221,7 @@ namespace {
         0x8016E3D0, 0x801779F0,
         { { 0x8016523C, 1 }, { 0x80165240, 3 } },
         0x80165238,
+        0x8016E09C,
     };
 
     // Europe: the USA version's variables (all at the same addresses here), and its functions.
@@ -900,6 +926,14 @@ namespace {
             for (uint32_t obj = 0; obj < 2; obj++) {
                 ctx->r4 = obj;
                 at.free_object(rdram, ctx);
+            }
+            // Nobody holds its bomb any more: that goes too.
+            const uint32_t held = read16(rdram, at.held_bomb);
+            if (held >= first_bomb && held < first_bomb + bomb_count) {
+                ctx->r4 = held;
+                at.free_object(rdram, ctx);
+                write16(rdram, bomb_action(held - first_bomb), 0);
+                write16(rdram, at.held_bomb, 0);
             }
         });
         p2.status = then;

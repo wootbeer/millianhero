@@ -45,6 +45,7 @@ first stage (USA), moving, jumping and throwing bombs:
 | `0x8016523F`, `0x80165244` (Japan `0x80165239`, `0x8016523E`) | bomb and fire power, health | yes |
 | `0x801651A0`, `0x40` | the player's ground and physics (`func_80087E14`) | yes |
 | `0x80177550` (Japan `0x80177540`) | the player's matrix | yes |
+| `0x8016E100` (Japan `0x8016E09C`) and about 40 more, listed in coop.cpp | the bomb being held, kicks, ledges, slopes, idle time | yes |
 | `0x8015FD00`... every `0x150` | bombs the player throws: world objects | no |
 | `0x80165290`... | model and animation slots: each player has its own | no |
 | `0x8017F540`, `0x8038xxxx` | heap blocks (each player's own) | no |

@@ -88,6 +88,8 @@
   tried on a device yet.
 
 ### Fixed
+- Co-op: player 1 also swung an arm when player 2 threw a bomb. Which bomb is held, kicks, ledges, slopes and the
+  idle pose are now each player's own, and a bomb player 2 holds goes when they are knocked out.
 - Player 2 jumped back up into the sky several times when dropping into a stage that starts in the air.
 - Above the original framerate, player 2's parts could be drawn in between with player 1's when one of them
   wasn't drawn, as when blinking after a hit.
