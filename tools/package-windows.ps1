@@ -1,7 +1,7 @@
 # Builds a Release copy of the game and packages it as a zip for distribution.
 #
 # Run from any PowerShell in the repo root, after the usual one-time steps in
-# BUILDING.md (N64Recomp built and run, so RecompiledFuncs/, RecompiledPatches/
+# BUILDING.md (N64Recomp built and run, so RecompiledFuncs/
 # and rsp/ exist). The script sets up Visual Studio's x64 build environment
 # itself (a Developer PowerShell often defaults to x86, which can't link x64):
 #
@@ -34,7 +34,7 @@ if (-not $ClangCl) { $ClangCl = Join-Path $vsPath "VC\Tools\Llvm\x64\bin\clang-c
 
 Set-Location $root
 
-foreach ($required in @("RecompiledFuncs", "RecompiledPatches", "rsp")) {
+foreach ($required in @("RecompiledFuncs", "rsp")) {
     if (-not (Test-Path $required)) {
         throw "$required\ is missing -- run the N64Recomp / RSPRecomp steps in BUILDING.md first."
     }
