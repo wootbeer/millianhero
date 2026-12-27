@@ -94,6 +94,7 @@
   tried on a device yet.
 
 ### Fixed
+- The settings stuttered while moving over or scrolling a long tab, such as Graphics or Hacks.
 - A thin gray line ran through the area's picture on the stage select.
 - After a hit, Bomberman was gone for two seconds instead of flashing, as was the health bar's last block on
   hot floors.
