@@ -74,7 +74,7 @@ namespace bmh::eu {
 #include "../../RecompiledFuncs/eu/recomp_overlays.inl"
     void register_code() {
         current = Version::EU;
-        // As on its 50 Hz TVs: a frame of game each retrace, with nothing in it to
+        // As on its 50 Hz TVs: an update of the game every second retrace, with nothing in it to
         // make up for the difference, so it plays 5/6 as fast as the others.
         ultramodern::set_vi_rate(50);
         register_table(section_table, num_sections, overlay_sections_by_index);

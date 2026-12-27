@@ -11,6 +11,11 @@
 // where the next begins, and a pass underneath from the picture's row above
 // fills the top. The waves smear more of both ends: see kWaveCut.
 //
+// The rectangles are given how far the sky moved since the picture before, and
+// RT64 slides them in the pictures it makes in between (lib-patches/rt64/0038),
+// or the sky moved half as often as the scenery in front of it. Where it moved
+// up or down, copies above and below fill what sliding uncovers.
+//
 // Hooks (bmh.*.toml): bmh_sky_draw at the start of both draw functions
 // (the standard sky and the one with waves), instead of the rest of them
 // when it returns true; x and y in f12 and f14, the picture's width with the
@@ -50,7 +55,17 @@ namespace {
     constexpr int kWaveCut = 24;
     constexpr int kWaveStep = 320 - 2 * kWaveCut;
 
+    // More than this at once is a cut to another view, not a turn (30 degrees sideways).
+    constexpr float kMostRight = 106.0f;
+    constexpr float kMostDown = 40.0f;
+
     bool drawing = false;
+
+    // Where the sky was in the last picture drawn.
+    struct {
+        uint32_t picture = 0;
+        float x = 0.0f, y = 0.0f, width = 0.0f;
+    } last;
 
     gpr kseg0(uint32_t address) {
         return (gpr)(int32_t)address;
@@ -67,10 +82,15 @@ namespace {
             head += 8;
         }
         // gEXSetRectAlign, no origin: rectangles moved sideways by whole pixels.
-        void shift(int pixels) {
-            const uint32_t offset = (uint32_t)(uint16_t)(int16_t)(pixels * 4) << 16;
+        void shift(int pixels, int down = 0) {
+            const uint32_t offset = ((uint32_t)(uint16_t)(int16_t)(pixels * 4) << 16) | (uint16_t)(int16_t)(down * 4);
             cmd(0x64000006, 0x800 | (0x800 << 12));
             cmd(offset, offset);
+        }
+        // gEXSetRectMotion: in pixels.
+        void motion(float right, float down) {
+            cmd(0x64000034, ((uint32_t)(uint16_t)(int16_t)std::lround(right * 16.0f) << 16) |
+                (uint16_t)(int16_t)std::lround(down * 16.0f));
         }
     };
 
@@ -118,10 +138,22 @@ extern "C" int bmh_sky_draw(uint8_t* rdram, void* ctx_ptr, int wave) {
     const int32_t phase = MEM_W(0, phase_address);
     const recomp_context saved = *ctx;
     const int step = wave ? kWaveStep : kStep;
-    // One row of copies, all at the same point of the waves.
-    auto row = [&](float row_y) {
+    // How far it moved on screen since the last picture. A higher x or y shows what's further right or down.
+    float right = 0.0f, down = 0.0f;
+    const uint32_t number = (uint32_t)bmh_picture_number();
+    if (!wave && last.width == picture && number - last.picture <= 1) {
+        right = std::remainder(last.x - x, picture);
+        down = last.y - y;
+        if (std::fabs(right) > kMostRight || std::fabs(down) > kMostDown) {
+            right = down = 0.0f;
+        }
+    }
+    last = { number, x, y, picture };
+
+    // One row of copies, all at the same point of the waves, `lower` pixels down.
+    auto row = [&](float row_y, int lower = 0) {
         for (int copy = -1; copy <= 1; copy++) {
-            List(rdram).shift(copy * step);
+            List(rdram).shift(copy * step, lower);
             MEM_W(0, phase_address) = phase;
             *ctx = saved;
             ctx->f12.fl = std::fmod(x + (float)(copy * step) + picture, picture);
@@ -145,6 +177,19 @@ extern "C" int bmh_sky_draw(uint8_t* rdram, void* ctx_ptr, int wave) {
         list.cmd(0x64000017, 0);
         list.cmd(0x64000005, (0x500u << 2) | (0x600u << 14));
         list.cmd(0, 240u * 4);
+        list.motion(right, down);
+    }
+    if (down != 0.0f) {
+        // Sliding back from here: down uncovers the top, up the bottom. The picture's height is in a3, a
+        // quarter of the screen's resolution.
+        const int more = (int)std::ceil(std::fabs(down) / 4.0f) * 4;
+        const float bottom = (float)((int)ctx->r7 * 4 - 240);
+        if (down < 0.0f && y - more >= 0.0f) {
+            row(y - more, -more);
+        }
+        else if (down > 0.0f && y + more <= bottom) {
+            row(y + more, more);
+        }
     }
     if (above != y) {
         row(above);
@@ -153,6 +198,7 @@ extern "C" int bmh_sky_draw(uint8_t* rdram, void* ctx_ptr, int wave) {
     {
         List list(rdram);
         list.shift(0);
+        list.motion(0.0f, 0.0f);
         list.cmd(0x64000018, 0); // gEXPopScissor
     }
     *ctx = saved;

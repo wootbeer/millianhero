@@ -73,6 +73,43 @@ extern "C" void bmh_frame_built(uint8_t* rdram) {
 #endif
 }
 
+// One picture per update of the game (bmh.*.toml, "One picture per update"). Decided from the game's
+// own state alone, so both players' games do the same in netplay.
+namespace {
+    constexpr gpr updates_on = (gpr)(int32_t)0x8016E0A0u;     // s32: the loop updates the game
+    constexpr gpr update_divider = (gpr)(int32_t)0x8016527Cu; // s32: retraces per update, 2
+    constexpr gpr update_counter = (gpr)(int32_t)0x80165284u; // s32: 0 when the next retrace updates
+    constexpr gpr first_pictures = (gpr)(int32_t)0x80165254u; // s32: not 0 for a scene's first, blank ones
+    bool updated = true; // since the last picture sent
+    bool sent = true;
+    int pictures = 0;
+}
+
+// Each retrace, after the game's update (if it was time for one) and before its drawing.
+extern "C" void bmh_retrace(uint8_t* rdram) {
+    if (MEM_W(0, updates_on) == 0 || MEM_W(0, first_pictures) != 0 ||
+        MEM_W(0, update_divider) <= 1 || MEM_W(0, update_counter) == 1) {
+        updated = true;
+    }
+}
+
+// The picture is drawn: whether to send it. One held up by a slow renderer goes at the next retrace.
+extern "C" int bmh_send_picture(void) {
+    sent = updated;
+    updated = false;
+    pictures++;
+    return sent ? 1 : 0;
+}
+
+// Pictures drawn so far, sent or not.
+extern "C" int bmh_picture_number(void) {
+    return pictures;
+}
+
+extern "C" int bmh_picture_sent(void) {
+    return sent ? 1 : 0;
+}
+
 // The game's scene loop (us_func_80000964, jp_func_800008C0) as it checks its countdown: 0 ends it.
 // `frames` is 2 at the end of a scene, plus the frames not done yet: with any, the loop goes on
 // for the next message (a retrace, or a frame done) instead of leaving it to the next scene.

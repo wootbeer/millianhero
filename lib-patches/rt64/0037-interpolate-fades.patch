@@ -1,0 +1,205 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 769ed5a..6655373 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -397,6 +397,7 @@ set (SOURCES
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_shader_library.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_texture_cache.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_tile_processor.cpp"
++    "${PROJECT_SOURCE_DIR}/src/render/rt64_fade_processor.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_transform_processor.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_upscaler.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_vertex_processor.cpp"
+diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
+index 553ff0b..dd18cee 100644
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -122,6 +122,7 @@ namespace RT64 {
+         projectionProcessor.setup(ext.workloadGraphicsWorker);
+         transformProcessor.setup(ext.workloadGraphicsWorker);
+         tileProcessor.setup(ext.workloadGraphicsWorker);
++        fadeProcessor.setup(ext.workloadGraphicsWorker);
+         lookAtProcessor.setup(ext.workloadGraphicsWorker);
+ 
+         threadsRunning = true;
+@@ -377,6 +378,17 @@ namespace RT64 {
+             uploadLookAts = true;
+         }
+ 
++        bool uploadFades = false;
++        if (prevFrame.matched) {
++            FadeProcessor::ProcessParams fadeParams;
++            fadeParams.worker = ext.workloadGraphicsWorker;
++            fadeParams.workloadQueue = this;
++            fadeParams.curFrame = &curFrame;
++            fadeParams.prevFrame = &prevFrame;
++            fadeParams.curFrameWeight = curFrameWeight;
++            uploadFades = fadeProcessor.process(fadeParams);
++        }
++
+         // Reset the max height tracking for all active framebuffers.
+         fbManager.resetTracking();
+ 
+@@ -706,6 +718,11 @@ namespace RT64 {
+                 uploadLookAts = false;
+             }
+ 
++            if (uploadFades) {
++                bufferUploaders.emplace_back(fadeProcessor.bufferUploader.get());
++                uploadFades = false;
++            }
++
+ #       if RT_ENABLED
+             if (workloadConfig.raytracingEnabled) {
+                 ext.rtShaderCache->setNextState();
+diff --git a/src/hle/rt64_workload_queue.h b/src/hle/rt64_workload_queue.h
+index bde2f03..31a91c3 100644
+--- a/src/hle/rt64_workload_queue.h
++++ b/src/hle/rt64_workload_queue.h
+@@ -12,6 +12,7 @@
+ #include "render/rt64_framebuffer_renderer.h"
+ #include "render/rt64_projection_processor.h"
+ #include "render/rt64_raster_shader_cache.h"
++#include "render/rt64_fade_processor.h"
+ #include "render/rt64_tile_processor.h"
+ #include "render/rt64_look_at_processor.h"
+ #include "render/rt64_transform_processor.h"
+@@ -85,6 +86,7 @@ namespace RT64 {
+         std::unique_ptr<FramebufferRenderer> framebufferRenderer;
+         std::unique_ptr<RenderFramebufferManager> renderFramebufferManager;
+         TileProcessor tileProcessor;
++        FadeProcessor fadeProcessor;
+         LookAtProcessor lookAtProcessor;
+         TransformProcessor transformProcessor;
+         ProjectionProcessor projectionProcessor;
+diff --git a/src/render/rt64_fade_processor.cpp b/src/render/rt64_fade_processor.cpp
+new file mode 100644
+index 0000000..63ac5d0
+--- /dev/null
++++ b/src/render/rt64_fade_processor.cpp
+@@ -0,0 +1,83 @@
++//
++// RT64
++//
++
++#include "rt64_fade_processor.h"
++
++#include <cmath>
++
++#include "hle/rt64_workload_queue.h"
++
++namespace RT64 {
++    // The last rectangle over the whole picture without a texture, if it's drawn with a primitive color.
++    static const DrawCall *findFade(const Workload &workload) {
++        for (uint32_t f = workload.fbPairCount; f > 0; f--) {
++            const FramebufferPair &fbPair = workload.fbPairs[f - 1];
++            for (uint32_t p = fbPair.projectionCount; p > 0; p--) {
++                const Projection &proj = fbPair.projections[p - 1];
++                if (proj.type != Projection::Type::Rectangle) {
++                    continue;
++                }
++
++                for (uint32_t d = proj.gameCallCount; d > 0; d--) {
++                    const DrawCall &call = proj.gameCalls[d - 1].callDesc;
++                    const bool wholePicture = (call.rect.ulx <= 0) && (call.rect.uly <= 0) &&
++                        (call.rect.lrx >= int32_t(fbPair.colorImage.width - 1) * 4) && (call.rect.lry >= 200 * 4);
++                    if (wholePicture && (call.tileCount == 0) && (call.otherMode.cycleType() == G_CYC_1CYCLE)) {
++                        return &call;
++                    }
++                }
++            }
++        }
++
++        return nullptr;
++    }
++
++    void FadeProcessor::setup(RenderWorker *worker) {
++        bufferUploader = std::make_unique<BufferUploader>(worker->device);
++    }
++
++    bool FadeProcessor::process(const ProcessParams &p) {
++        // A step bigger than this is a cut, not a fade.
++        constexpr float MaxAlphaStep = 0.2f;
++
++        uploads.clear();
++        params.resize(p.curFrame->workloads.size());
++        for (size_t i = 0; i < p.curFrame->workloads.size(); i++) {
++            const uint32_t w = p.curFrame->workloads[i];
++            if ((w >= p.curFrame->frameMap.workloads.size()) || !p.curFrame->frameMap.workloads[w].mapped) {
++                continue;
++            }
++
++            Workload &workload = p.workloadQueue->workloads[w];
++            const DrawCall *cur = findFade(workload);
++            if ((cur == nullptr) || (cur->callIndex >= workload.drawData.rdpParams.size())) {
++                continue;
++            }
++
++            // A fade that starts isn't drawn in the frame before: from clear.
++            const DrawCall *prev = findFade(p.workloadQueue->workloads[p.curFrame->frameMap.workloads[w].prevWorkloadIndex]);
++            const interop::float4 &curColor = cur->rdpParams.primColor;
++            const float prevAlpha = (prev != nullptr) ? prev->rdpParams.primColor.w : 0.0f;
++            const float step = std::fabs(curColor.w - prevAlpha);
++            if ((step == 0.0f) || (step > MaxAlphaStep)) {
++                continue;
++            }
++
++            if ((prev != nullptr) && ((prev->rdpParams.primColor.x != curColor.x) || (prev->rdpParams.primColor.y != curColor.y) || (prev->rdpParams.primColor.z != curColor.z))) {
++                continue;
++            }
++
++            params[i] = workload.drawData.rdpParams;
++            params[i][cur->callIndex].primColor.w = prevAlpha + (curColor.w - prevAlpha) * p.curFrameWeight;
++            uploads.emplace_back(BufferUploader::Upload{ params[i].data(), { 0, params[i].size() }, sizeof(interop::RDPParams), RenderBufferFlag::STORAGE, { }, &workload.drawBuffers.rdpParamsBuffer });
++        }
++
++        if (uploads.empty()) {
++            return false;
++        }
++
++        bufferUploader->submit(p.worker, uploads);
++        return true;
++    }
++};
+diff --git a/src/render/rt64_fade_processor.h b/src/render/rt64_fade_processor.h
+new file mode 100644
+index 0000000..36e94e3
+--- /dev/null
++++ b/src/render/rt64_fade_processor.h
+@@ -0,0 +1,36 @@
++//
++// RT64
++//
++
++#pragma once
++
++#include <vector>
++
++#include "shared/rt64_rdp_params.h"
++
++#include "rt64_buffer_uploader.h"
++
++namespace RT64 {
++    struct GameFrame;
++    struct WorkloadQueue;
++
++    // Recomp: interpolates a fade drawn as a rectangle over the whole picture in the primitive color,
++    // whose alpha changes with each of the game's frames.
++    struct FadeProcessor {
++        struct ProcessParams {
++            RenderWorker *worker;
++            WorkloadQueue *workloadQueue;
++            const GameFrame *curFrame;
++            const GameFrame *prevFrame;
++            float curFrameWeight;
++        };
++
++        std::unique_ptr<BufferUploader> bufferUploader;
++        std::vector<BufferUploader::Upload> uploads;
++        std::vector<std::vector<interop::RDPParams>> params;
++
++        void setup(RenderWorker *worker);
++        // True if there's a fade to interpolate, uploaded for this weight.
++        bool process(const ProcessParams &p);
++    };
++};

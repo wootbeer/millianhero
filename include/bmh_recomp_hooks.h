@@ -14,6 +14,14 @@ extern "C" {
 // src/game/overlay_loader.cpp: the game has built a frame's display list, and its loader is about
 // to copy a file.
 void bmh_frame_built(uint8_t* rdram);
+void bmh_retrace(uint8_t* rdram);
+int bmh_send_picture(void);
+int bmh_picture_sent(void);
+int bmh_picture_number(void);
+void bmh_camera(uint8_t* rdram, void* ctx);
+void bmh_object(uint32_t id, uint32_t part);
+void bmh_object_begin(uint8_t* rdram, uint32_t at, uint32_t model);
+void bmh_object_end(uint8_t* rdram, uint32_t at);
 // The scene loop's countdown, held above 0 while frames are still out.
 int32_t bmh_scene_countdown(int32_t countdown, int32_t frames);
 void bmh_before_load(uint8_t* rdram);

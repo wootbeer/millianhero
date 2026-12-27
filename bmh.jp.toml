@@ -27,6 +27,54 @@ func = "jp_func_80000670"
 before_vram = 0x80000674
 text = "bmh_before_load(rdram); // bmh: the frames before it are read first"
 
+# --- In-between pictures -----------------------------------------------------------
+# RT64 is told the camera and which object each matrix is of (src/game/interpolation.cpp).
+[[patches.hook]]
+func = "jp_guLookAt"
+before_vram = 0x80036FD8
+text = "bmh_camera(rdram, ctx); // bmh: the camera, for RT64"
+
+[[patches.hook]]
+func = "jp_func_8001AE14"
+before_vram = 0x8001AE14
+text = "bmh_object((uint32_t)ctx->r4, (uint32_t)ctx->r5); // bmh: the object to be drawn"
+
+[[patches.hook]]
+func = "jp_func_8001C184"
+before_vram = 0x8001C184
+text = "bmh_object((uint32_t)ctx->r4, (uint32_t)ctx->r5); // bmh: the object to be drawn"
+
+[[patches.hook]]
+func = "jp_func_8000FB9C"
+before_vram = 0x8000FB9C
+text = "bmh_object_begin(rdram, (uint32_t)ctx->r5, (uint32_t)ctx->r4); // bmh: its ID, for RT64"
+
+[[patches.hook]]
+func = "jp_func_8000FB9C"
+before_vram = 0x8000FC94
+text = "bmh_object_end(rdram, (uint32_t)MEM_W(0x2C, ctx->r29)); // bmh: end of its ID"
+
+# --- One picture per update ------------------------------------------------------
+# The scene loop (jp_func_800008C0) updates the game every second retrace (0x8016527C, always 2) but
+# draws at each one: every picture twice, with nothing moved in the second. RT64 took it for a game
+# at 60 pictures a second and had no gap to fill. The second drawing still runs (skies and such move
+# on as they're drawn) but isn't sent: jp_func_8001D7E4 returns before making its task, and the loop
+# neither counts it nor changes buffers. src/game/overlay_loader.cpp.
+[[patches.hook]]
+func = "jp_func_800008C0"
+before_vram = 0x800009C0
+text = "bmh_retrace(rdram); // bmh: did the game update"
+
+[[patches.hook]]
+func = "jp_func_8001D7E4"
+before_vram = 0x8001DA58
+text = "if (!bmh_send_picture()) { ctx->r29 = ADD32(ctx->r29, 0x38); return; } // bmh: one picture per update"
+
+[[patches.hook]]
+func = "jp_func_800008C0"
+before_vram = 0x80000A20
+text = "if (!bmh_picture_sent()) { goto L_80000A40; } // bmh: not sent, not counted"
+
 # Every frame's display list made (jp_func_8001D614 fills in its task): counted, so the hook above knows
 # of those the game's scheduler still holds.
 [[patches.hook]]

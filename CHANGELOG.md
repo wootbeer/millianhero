@@ -86,6 +86,11 @@
   tried on a device yet.
 
 ### Fixed
+- Movement at 60 frames a second and above. The game moves 30 times a second (25 in Europe) but drew
+  each picture twice, which was taken for a 60 frames a second game: nothing was added in
+  between, so scenery, objects and the intro's snowball skipped. Each picture is now sent once and
+  the ones between are made from the real camera and each object's own movement; the sky slides
+  with the rest, and fades step with every frame shown. Game speed and bomb times are unchanged.
 - Command line: `--set` and `--list-settings` include the Co-op and Hacks tabs.
 - **Lost saves with the Max hacks:** a file saved with Bomb Power or Fire Power
   on Max (the Japanese version, or Keep Stats Between Sessions on) showed as NO

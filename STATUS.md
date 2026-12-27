@@ -415,10 +415,10 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   | Europe | Original | 0.96 s | 4.24 s |
   | Europe | Manual, 240 | 0.96 s | 4.24 s |
 
-  USA at Manual, 120: 0.80 s thrown; not measured on the ground. Japan's 0.83 has two more updates
+  USA at Manual, 120: 0.80 s thrown; not measured on the ground. Japan's 0.83 has two more retraces
   in the wind-up, before the bomb leaves the hand.
-- A set bomb is 212 updates: 12 to put it down and 200 of fuse. Europe's are the same updates at 50
-  a second.
+- A set bomb is 212 retraces: 12 to put it down and 200 of fuse, with an update of the game every
+  second one. Europe's are the same at 50 a second.
 - The machine couldn't draw 240 a second: 60 to 90 pictures a second were shown in the stage, from
   about 40 game pictures, so the in-between frames were on and the times held with drawing behind.
   Not measured: a real 120 Hz or faster display, and Lossless Scaling.
@@ -434,3 +434,24 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   file screen after a restart); with the fix the file shows in all three versions, and the files the
   old build saved are back in Japan and USA.
 - The touch controls' C buttons aren't tried on a device yet.
+
+## Pictures in between
+
+- The game updates every second retrace: 30 a second, 25 in Europe (divider 0x8016527C, counter
+  0x80165284). Its scene loop drew at every retrace, so each picture went out twice and RT64 counted
+  60 a second, nothing to fill in on a 60 Hz display. An earlier note here that it updates 60 times
+  a second was wrong. The second drawing still runs, as skies and such move on with it, but
+  isn't sent ("One picture per update", bmh.*.toml; src/game/overlay_loader.cpp). The Original
+  frame rate setting now shows the game's own 30.
+- The camera is multiplied into every object's matrix. RT64 now gets it from guLookAt, and an ID for
+  each object's part and model (src/game/interpolation.cpp). A camera that moves over 400 units or turns
+  over 30 degrees in one update isn't interpolated.
+- Fades: rt64 0037 interpolates the alpha of a rectangle over the whole picture. The sky:
+  rt64 0038 slides rectangles by the movement given with them (src/game/sky.cpp). The sky with waves
+  still moves at the game's rate.
+- Measured from recordings at 60 a second, Linux software rendering: intro scenes went from about 30
+  different pictures a second to 60, most of them; the sky in a turn from 4 and 0 pixels in turn to
+  2 each; the title and menu fades from a step every second picture to every one.
+- Checked after: bomb times (0.80 and 3.53 s USA and Japan, 0.96 and 4.24 s Europe), netplay on the USA
+  version (0 of 1195 frames differ), a stage in all three versions, co-op, a vehicle stage. Not on a
+  real GPU, a display above 60 Hz or a phone.

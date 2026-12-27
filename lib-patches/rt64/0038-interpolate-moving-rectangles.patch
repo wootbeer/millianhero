@@ -1,0 +1,174 @@
+diff --git a/include/rt64_extended_gbi.h b/include/rt64_extended_gbi.h
+index d387090..b572ad9 100644
+--- a/include/rt64_extended_gbi.h
++++ b/include/rt64_extended_gbi.h
+@@ -80,7 +80,9 @@
+ #define G_EX_SETVERTEXSEGMENT_V1        0x000031
+ #define G_EX_SETTEXCOORDWRAPPOINT_V1    0x000032
+ #define G_EX_SETRECTASPECT_V1           0x000033
+-#define G_EX_MAX                        0x000034
++// Recomp: rectangles interpolated by how far they moved since the frame before.
++#define G_EX_SETRECTMOTION_V1           0x000034
++#define G_EX_MAX                        0x000035
+ 
+ #define G_EX_ORIGIN_NONE            0x800
+ #define G_EX_ORIGIN_LEFT            0x0
+@@ -343,6 +345,13 @@ typedef union {
+         PARAM(count, 8, 0) | PARAM(proj, 1, 8) \
+     )
+ 
++// Recomp: x and y in 1/16 of a pixel, from where the previous frame had the rectangles that follow to where they are now.
++#define gEXSetRectMotion(cmd, x, y) \
++    G_EX_COMMAND1(cmd, \
++        PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_SETRECTMOTION_V1, 24, 0), \
++        PARAM(x, 16, 16) | PARAM(y, 16, 0) \
++    )
++
+ #define gEXForceUpscale2D(cmd, force) \
+     G_EX_COMMAND1(cmd, \
+         PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_FORCEUPSCALE2D_V1, 24, 0), \
+diff --git a/src/gbi/rt64_gbi_extended.cpp b/src/gbi/rt64_gbi_extended.cpp
+index 20c0d4d..ed53999 100644
+--- a/src/gbi/rt64_gbi_extended.cpp
++++ b/src/gbi/rt64_gbi_extended.cpp
+@@ -326,6 +326,10 @@ namespace RT64 {
+             state->setTexcoordWrapPoint(wrapPointU, wrapPointV);
+         }
+ 
++        void setRectMotionV1(State *state, DisplayList **dl) {
++            state->rdp->setRectMotion(int16_t((*dl)->w1 >> 16), int16_t((*dl)->w1 & 0xFFFF));
++        }
++
+         void setRectAspectV1(State *state, DisplayList **dl) {
+             const uint8_t aspect = (*dl)->p1(0, 2);
+             state->rdp->setRectAspect(aspect);
+@@ -439,6 +443,7 @@ namespace RT64 {
+             Map[G_EX_SETVERTEXSEGMENT_V1] = &setVertexSegmentV1;
+             Map[G_EX_SETTEXCOORDWRAPPOINT_V1] = &setTexcoordWrapPointV1;
+             Map[G_EX_SETRECTASPECT_V1] = &setRectAspectV1;
++            Map[G_EX_SETRECTMOTION_V1] = &setRectMotionV1;
+             MapInitialized = true;
+         }
+     }
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+index 0e62be1..c1b1579 100644
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -91,6 +91,7 @@ namespace RT64 {
+         uint32_t loadIndex;
+         uint32_t loadCount;
+         uint8_t rectAspect;
++        int16_t rectMotion[2]; // Recomp: since the previous frame, in 1/16 of a pixel.
+         uint8_t scissorMode;
+         uint8_t textureOn;
+         uint8_t textureTile;
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+index 1c5a986..4cf64eb 100644
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -1064,6 +1064,11 @@ namespace RT64 {
+         extended.global.scissor = extAlignment;
+     }
+ 
++    void RDP::setRectMotion(int16_t x, int16_t y) {
++        extended.global.rectMotion[0] = x;
++        extended.global.rectMotion[1] = y;
++    }
++
+     void RDP::setRectAspect(uint8_t aspect) {
+         extended.global.rectAspect = aspect;
+     }
+@@ -1090,6 +1095,8 @@ namespace RT64 {
+         extended.global.rect = ExtendedAlignment();
+         extended.global.scissor = ExtendedAlignment();
+         extended.global.rectAspect = G_EX_ASPECT_AUTO;
++        extended.global.rectMotion[0] = 0;
++        extended.global.rectMotion[1] = 0;
+     }
+     
+     void RDP::drawTris(uint32_t triCount, const float *pos, const float *tc, const float *col, uint8_t tile, uint8_t levels) {
+@@ -1242,6 +1249,8 @@ namespace RT64 {
+         drawCall.rectLeftOrigin = extAlignment.leftOrigin;
+         drawCall.rectRightOrigin = extAlignment.rightOrigin;
+         drawCall.rectAspect = extended.global.rectAspect;
++        drawCall.rectMotion[0] = extended.global.rectMotion[0];
++        drawCall.rectMotion[1] = extended.global.rectMotion[1];
+ 
+         if (flushedState) {
+             state->loadDrawState();
+diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
+index 7e11050..cb7a2f3 100644
+--- a/src/hle/rt64_rdp.h
++++ b/src/hle/rt64_rdp.h
+@@ -93,6 +93,7 @@ namespace RT64 {
+                 ExtendedAlignment rect;
+                 ExtendedAlignment scissor;
+                 uint8_t rectAspect;
++                int16_t rectMotion[2] = {};
+             } global;
+ 
+             uint16_t scissorLeftOriginStack[RDP_EXTENDED_STACK_SIZE];
+@@ -199,6 +200,7 @@ namespace RT64 {
+         void setRectAlign(const ExtendedAlignment &extAlignment);
+         void setScissorAlign(const ExtendedAlignment &extAlignment);
+         void setRectAspect(uint8_t aspect);
++        void setRectMotion(int16_t x, int16_t y);
+         void forceUpscale2D(bool force);
+         void forceTrueBilerp(uint8_t mode);
+         void forceScaleLOD(bool force);
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index b200daa..11bce2f 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -107,6 +107,8 @@ namespace RT64 {
+         drawCall.rectLeftOrigin = G_EX_ORIGIN_NONE;
+         drawCall.rectRightOrigin = G_EX_ORIGIN_NONE;
+         drawCall.rectAspect = G_EX_ASPECT_AUTO;
++        drawCall.rectMotion[0] = 0;
++        drawCall.rectMotion[1] = 0;
+         drawCall.scissorRect.reset();
+         drawCall.scissorMode = 0;
+         drawCall.scissorLeftOrigin = G_EX_ORIGIN_NONE;
+diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
+index dd18cee..f76c723 100644
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -658,6 +658,7 @@ namespace RT64 {
+                     drawParams.aspectRatioTarget = workloadConfig.aspectRatioTarget;
+                     drawParams.extAspectPercentage = workloadConfig.extAspectPercentage;
+                     drawParams.horizontalMisalignment = (colorTarget != nullptr) ? float(colorTarget->misalignX) : float(depthTarget->misalignX);
++                    drawParams.curFrameWeight = curFrameWeight;
+                     drawParams.presetScene = curFrame.presetScene;
+                     drawParams.rtEnabled = workloadConfig.raytracingEnabled;
+                     drawParams.submissionFrame = workload.submissionFrame;
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+index f28251a..56325d5 100644
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1679,6 +1679,14 @@ namespace RT64 {
+                             }
+ 
+                             RenderViewport viewportRect = convertViewportRect(call.callDesc.rect, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, horizontalMisalignment, call.callDesc.rectLeftOrigin, call.callDesc.rectRightOrigin);
++
++                            // Recomp: a rectangle that moved is that much further back in an interpolated frame.
++                            if ((call.callDesc.rectMotion[0] != 0) || (call.callDesc.rectMotion[1] != 0)) {
++                                const float back = (1.0f - p.curFrameWeight) / 16.0f;
++                                viewportRect.x -= std::round(call.callDesc.rectMotion[0] * back * invRatioScale * p.resolutionScale.x);
++                                viewportRect.y -= std::round(call.callDesc.rectMotion[1] * back * p.resolutionScale.y);
++                            }
++
+                             triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
+                             triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
+                             triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
+diff --git a/src/render/rt64_framebuffer_renderer.h b/src/render/rt64_framebuffer_renderer.h
+index 3add9c3..a1d2801 100644
+--- a/src/render/rt64_framebuffer_renderer.h
++++ b/src/render/rt64_framebuffer_renderer.h
+@@ -139,6 +139,7 @@ namespace RT64 {
+             float aspectRatioTarget;
+             float extAspectPercentage;
+             float horizontalMisalignment;
++            float curFrameWeight;
+             PresetScene presetScene;
+             bool rtEnabled;
+             uint64_t submissionFrame;
