@@ -11,6 +11,7 @@
 // needs only recompui, RT64's frame generation header and lib/lsfg.
 #include "bmh_config.h"
 
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -106,6 +107,7 @@ void bmh::config::add_frame_generation_options(recomp::config::Config& graphics)
         "scenes, at the Framerate set above. <b>Lossless Scaling</b> uses Lossless Scaling's frame "
         "generation (LSFG 3.1): it needs your own copy of Lossless Scaling's Lossless.dll (press "
         "Load Lossless.dll), and the Vulkan graphics API.<br/><br/>"
+        "Without the DLL, Lossless Scaling mode shows only the game's own 30 frames a second.<br/><br/>"
         "Choosing Lossless Scaling sets the Graphics API to Vulkan (from the next start) and the Framerate to Original. "
         "It adds about one game frame of input delay.",
         { {Mode::RT64, "RT64", "RT64"}, {Mode::LosslessScaling, "LosslessScaling", "Lossless Scaling"} },
@@ -114,8 +116,8 @@ void bmh::config::add_frame_generation_options(recomp::config::Config& graphics)
     graphics.add_enum_option(
         multiplier_id,
         "Lossless Scaling Multiplier",
-        "How many times the game's frame rate Lossless Scaling shows: at 60 fps, <b>2x</b> is 120, "
-        "<b>3x</b> 180 and <b>4x</b> 240.",
+        "How many times the game's own frame rate Lossless Scaling shows: the game's 30 becomes 60 with "
+        "<b>2x</b>, 90 with <b>3x</b> and 120 with <b>4x</b> (Europe: 25, so 50, 75 and 100).",
         { {2u, "2x", "2x"}, {3u, "3x", "3x"}, {4u, "4x", "4x"} },
         2u
     );
@@ -155,4 +157,41 @@ void bmh::config::add_frame_generation_options(recomp::config::Config& graphics)
             state.quality = static_cast<Quality>(std::get<uint32_t>(value));
             apply();
         });
+}
+
+// Once (a marker file beside the settings): Original used to count every picture the game sent, 60 a
+// second with each shown twice, and is now the game's own 30. A PC set to Original from before goes to
+// Display, and Lossless Scaling with no Lossless.dll, which shows no more than Original, to RT64.
+// Choosing either again afterwards stays. Phones start at Original on purpose.
+void bmh::config::update_frame_rate_once(const std::filesystem::path& config_dir) {
+#if defined(__ANDROID__)
+    (void)config_dir;
+#else
+    const std::filesystem::path marker = config_dir / "framerate_v2";
+    std::error_code ec;
+    if (std::filesystem::exists(marker, ec)) {
+        return;
+    }
+    recomp::config::Config& graphics = recompui::config::get_graphics_config();
+    const std::string& rate_id = recompui::config::graphics::options::rr_option;
+    const bool lossless = std::get<uint32_t>(graphics.get_option_value(mode_id)) == (uint32_t)Mode::LosslessScaling;
+    if (!lossless || !std::filesystem::exists(dll_path(), ec)) {
+        const bool original = std::get<uint32_t>(graphics.get_option_value(rate_id)) ==
+            (uint32_t)ultramodern::renderer::RefreshRate::Original;
+        if (lossless) {
+            graphics.update_option_value(mode_id, (uint32_t)Mode::RT64);
+        }
+        if (original) {
+            graphics.update_option_value(rate_id, (uint32_t)ultramodern::renderer::RefreshRate::Display);
+        }
+        if (lossless || original) {
+            graphics.save_config();
+            fprintf(stderr, "[BMH] Framerate set to Display (it was Original%s)\n", lossless ? ", with Lossless Scaling and no Lossless.dll" : "");
+        }
+    }
+    if (FILE* f = std::fopen(marker.string().c_str(), "w"); f != nullptr) {
+        std::fputs("Framerate: Original is now the game's own 30; settings from before moved to Display.\n", f);
+        std::fclose(f);
+    }
+#endif
 }

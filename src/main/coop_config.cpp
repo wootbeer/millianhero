@@ -13,6 +13,7 @@
 namespace {
     const std::string coop_tab_id = "coop";
     const std::string second_player_id = "second_player";
+    const std::string player1_controls_id = "player1_controls";
     const std::string coop_health_id = "coop_health";
     const std::string coop_friendly_fire_id = "coop_friendly_fire";
     const std::string color_id[2] = { "player1_color", "player2_color" };
@@ -42,14 +43,54 @@ void bmh::config::add_coop_tab() {
     coop.add_bool_option(
         second_player_id,
         "Second Player",
-        "A second Bomberman for a second controller: the next controller that presses a button "
-        "after player 1's joins as player 2, with the same controller bindings, and appears "
-        "beside player 1 in the stage. Player 1 keeps the keyboard, the mouse and every other "
-        "controller, and the camera."
+#if defined(__ANDROID__)
+        "A second Bomberman for a second controller: in a stage, player 2 presses a button on "
+        "theirs to join beside player 1. Player 1 keeps the camera. With one controller and the "
+        "touch controls, set Player 1 Plays With to Touch."
+#else
+        "A second Bomberman: in a stage, player 2 presses a button on their controller to join "
+        "beside player 1. With one controller connected, player 1 plays with the keyboard; with "
+        "two, each player has one. Player 1 keeps the camera."
+#endif
         "<br/><br/>"
         "Player 2 leaves when this is turned off or their controller is disconnected.",
         false
     );
+    coop.add_enum_option(
+        player1_controls_id,
+        "Player 1 Plays With",
+#if defined(__ANDROID__)
+        "With a second player: what player 1 plays with."
+        "<br/><br/>"
+        "<b>Automatic</b> and <b>Controller</b>: the first controller to press a button is player "
+        "1's, the next one player 2's."
+        "<br/>"
+        "<b>Touch</b>: the touch controls; any controller joins as player 2.",
+#else
+        "With a second player: what player 1 plays with."
+        "<br/><br/>"
+        "<b>Automatic</b>: the keyboard if one controller is connected, else a controller."
+        "<br/>"
+        "<b>Keyboard</b>: the first controller to press a button in a stage is player 2's, however "
+        "many are connected."
+        "<br/>"
+        "<b>Controller</b>: the first controller to press a button is player 1's, the next one "
+        "player 2's."
+        "<br/><br/>"
+        "Player 1 on the keyboard: player 2's controller still works the game's own menus and maps.",
+#endif
+        std::vector<recomp::config::ConfigOptionEnumOption>{
+            {(uint32_t)bmh::config::Player1Controls::Automatic, "Automatic", "Automatic"},
+#if defined(__ANDROID__)
+            {(uint32_t)bmh::config::Player1Controls::Keyboard, "Keyboard", "Touch"},
+#else
+            {(uint32_t)bmh::config::Player1Controls::Keyboard, "Keyboard", "Keyboard"},
+#endif
+            {(uint32_t)bmh::config::Player1Controls::Controller, "Controller", "Controller"},
+        },
+        (uint32_t)bmh::config::Player1Controls::Automatic
+    );
+    coop.add_option_disable_dependency(player1_controls_id, second_player_id, false);
     coop.add_enum_option(
         coop_health_id,
         "Co-op Health",
@@ -111,6 +152,13 @@ bool bmh::config::get_second_player() {
         return false;
     }
     return std::get<bool>(recompui::config::get_config(coop_tab_id).get_option_value(second_player_id));
+}
+
+bmh::config::Player1Controls bmh::config::get_player1_controls() {
+    if (!options_added) {
+        return Player1Controls::Automatic;
+    }
+    return (Player1Controls)std::get<uint32_t>(recompui::config::get_config(coop_tab_id).get_option_value(player1_controls_id));
 }
 
 bool bmh::config::get_coop_shared_health() {

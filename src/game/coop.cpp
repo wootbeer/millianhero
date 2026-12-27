@@ -726,6 +726,7 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
         take_over(rdram, ctx, *at);
         return;
     }
+    bmh::second_player::in_stage();
     if (!wanted(p2.updates)) {
         if (live()) {
             leave(rdram, ctx, *at, Status::Out);

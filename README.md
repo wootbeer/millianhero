@@ -26,7 +26,7 @@ The Windows and Android builds need more testing on real devices. See
 - CRT, Scanlines and LCD screen filters, and bloom.
 - Cheats and Hacks tabs: the game's unlocks, and GameShark codes for every
   version.
-- Co-op: a second Bomberman on a second controller, with shared or separate
+- Co-op: a second Bomberman, on two controllers or a keyboard and one, with shared or separate
   health, and a color for each player (Co-op tab).
 - Netplay: co-op online (Netplay in the launcher). Host or join by a join
   code, the public games list (tagged USA, JP or EU) or an address. The host is

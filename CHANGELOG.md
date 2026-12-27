@@ -86,6 +86,13 @@
   tried on a device yet.
 
 ### Fixed
+- Second Player with a keyboard and one controller: the controller was always
+  player 1's, so nobody could join. With one controller connected, player 1 now
+  plays with the keyboard and the controller joins as player 2 in a stage. Player
+  1 Plays With (Co-op tab) chooses the keyboard or a controller; on Android it
+  can be the touch controls.
+- Framerate, Original: now labelled as the game's own 30. A PC set to it before it
+  meant that is moved to Display, once.
 - Movement at 60 frames a second and above. The game moves 30 times a second (25 in Europe) but drew
   each picture twice, which was taken for a 60 frames a second game: nothing was added in
   between, so scenery, objects and the intro's snowball skipped. Each picture is now sent once and

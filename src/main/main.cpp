@@ -570,7 +570,7 @@ static ultramodern::input::connected_device_info_t get_connected_device_info(int
 }
 
 // The game's controller reads. Port 1 is player 1 (the keyboard, the mouse
-// and every controller but player 2's); port 2, player 2's controller (empty
+// and every controller but player 2's; which that is: src/main/second_player.cpp); port 2, player 2's controller (empty
 // until one joins); the others don't answer. On Android player 1 also gets
 // the on-screen touch controls, unless one of the game's menus has the input.
 // This PC's own read for `port`, as the game gets it out of netplay.
@@ -919,6 +919,7 @@ int main(int argc, char** argv) {
     bmh::android::load_gpu_driver();
 #endif
     bmh::chat::update_profiles(recomp::get_config_path());
+    bmh::config::update_frame_rate_once(recomp::get_config_path());
     // Settings from the command line, --rom and --game's short names (src/main/command_line.cpp).
     std::vector<std::string> runtime_args = bmh::command_line::process(argc, argv);
     std::vector<char*> runtime_argv;

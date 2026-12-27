@@ -1,0 +1,24 @@
+diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
+index 4c2671a..56ee608 100644
+--- a/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -81,7 +81,7 @@ namespace recompui {
+         };
+ 
+         static EnumOptionVector refresh_rate_options = {
+-            {ultramodern::renderer::RefreshRate::Original, "Original"},
++            {ultramodern::renderer::RefreshRate::Original, "Original", "Original (30)"},
+             {ultramodern::renderer::RefreshRate::Display, "Display"},
+             {ultramodern::renderer::RefreshRate::Manual, "Manual"},
+         };
+@@ -159,6 +159,10 @@ namespace recompui {
+                 "Sets the game's output framerate. This option does not affect gameplay."
+                 "<br />"
+                 "<br />"
++                "<recomp-color primary>Original</recomp-color> is the game's own 30 pictures a second (25 in Europe), as on the console. "
++                "<recomp-color primary>Display</recomp-color> fills in the movement between them, up to what your screen shows."
++                "<br />"
++                "<br />"
+                 "Note: If you have issues with <recomp-color primary>Display</recomp-color> mode while using an external frame limiter, use <recomp-color primary>Manual</recomp-color> mode instead and configure it to that same frame limit."
+                 "<br />"
+                 "<br />"

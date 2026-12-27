@@ -442,7 +442,9 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   60 a second, nothing to fill in on a 60 Hz display. An earlier note here that it updates 60 times
   a second was wrong. The second drawing still runs, as skies and such move on with it, but
   isn't sent ("One picture per update", bmh.*.toml; src/game/overlay_loader.cpp). The Original
-  frame rate setting now shows the game's own 30.
+  frame rate setting now shows the game's own 30. A recording from Windows with every second
+  picture a repeat matched Original exactly here, so settings from before move to Display once
+  (src/main/frame_generation_config.cpp); not confirmed on that PC yet.
 - The camera is multiplied into every object's matrix. RT64 now gets it from guLookAt, and an ID for
   each object's part and model (src/game/interpolation.cpp). A camera that moves over 400 units or turns
   over 30 degrees in one update isn't interpolated.

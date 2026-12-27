@@ -1,6 +1,7 @@
 #ifndef __BMH_CONFIG_H__
 #define __BMH_CONFIG_H__
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -27,8 +28,10 @@ namespace bmh::config {
     // to the music playing (each frame, from the game's thread).
     void add_sound_volume_options(recomp::config::Config& sound);
     void update_sound_volumes(uint8_t* rdram, recomp_context* ctx);
-    // Second Player (src/main/second_player.cpp).
+    // Second Player (src/main/second_player.cpp), and what player 1 plays with then.
     bool get_second_player();
+    enum class Player1Controls : uint32_t { Automatic, Keyboard, Controller };
+    Player1Controls get_player1_controls();
     // Co-op Health (General tab): Shared (true) or Separate.
     bool get_coop_shared_health();
     // Co-op Friendly Fire (General tab): one player's blasts hurt the other.
@@ -74,6 +77,8 @@ namespace bmh::config {
     // Frame Generation: RT64's interpolation or Lossless Scaling's
     // (src/main/frame_generation_config.cpp); from add_graphics_options().
     void add_frame_generation_options(recomp::config::Config& graphics);
+    // Once, for settings saved before Original became the game's own 30 (src/main/frame_generation_config.cpp).
+    void update_frame_rate_once(const std::filesystem::path& config_dir);
     uint32_t get_screen_filter();
     uint32_t get_bloom();
     // Hands Screen Filter and Bloom to RT64; once a frame.
