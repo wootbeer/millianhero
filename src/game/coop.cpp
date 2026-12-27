@@ -48,6 +48,7 @@
 extern "C" void us_func_80087994(uint8_t* rdram, recomp_context* ctx); // the player's update
 extern "C" void us_func_80087C58(uint8_t* rdram, recomp_context* ctx); // the player's draw
 extern "C" void us_func_80087D70(uint8_t* rdram, recomp_context* ctx); // its second draw pass
+extern "C" void bmh_object_player2(bool drawing); // src/game/interpolation.cpp
 extern "C" void us_func_80088694(uint8_t* rdram, recomp_context* ctx); // the player's respawn
 extern "C" void us_func_8001A928(uint8_t* rdram, recomp_context* ctx); // frees an object's model slots
 extern "C" void us_func_80021BCC(uint8_t* rdram, recomp_context* ctx); // the stage's collisions
@@ -412,6 +413,7 @@ namespace {
         // Where it came in, to be beside, and which of the places there it's at (find_room).
         float beside[3] = {}, beside_by = 0;
         int place = 0, place_updates = 0;
+        bool landed = false;
         // Keep Player 2 in View: where it was at the last update, and the height of the ground it was last on.
         double last[3] = {};
         double speed[2] = {}; // x and z
@@ -423,6 +425,26 @@ namespace {
         bool bombs[bomb_count] = {}; // the bombs player 2 made
         bool blasts[blast_count] = {}; // and their blasts
     } p2;
+
+    // A height that stays the same for a few updates is the ground's: at the top of a jump it's only for one or two.
+    struct Standing {
+        float height = 0;
+        int updates = 0;
+        bool known = false; // stood somewhere since the stage's start
+        float ground = 0;   // the last height it was
+        // True while standing.
+        bool update(float now) {
+            updates = now == height ? updates + 1 : 0;
+            height = now;
+            if (updates < 3) {
+                return false;
+            }
+            ground = now;
+            known = true;
+            return true;
+        }
+    };
+    Standing p1_standing, p2_standing;
 
     uint32_t object_action_at(uint32_t obj) {
         return player_object + obj * object_size + object_action;
@@ -741,17 +763,27 @@ namespace {
         writef(rdram, player_object + 8, p2.beside[2] + kPlaces[p2.place][1] * p2.beside_by);
     }
 
-    // After player 2's update, with it in the player's place, just after it came in: inside a wall
-    // the game has put it on top of that, and past a ledge it falls. Then the next place.
+    // After player 2's update, with it in the player's place, until it has landed where it came in:
+    // inside a wall the game has put it on top of that, and past a ledge it falls. Then the next place.
+    // Some stages start in the air, so a ledge is told by the ground player 1 stood on, not by how far it fell.
     void find_room(uint8_t* rdram) {
-        if (p2.place + 1 >= 5 || p2.place_updates++ > 20 || p2.form != 0) {
+        if (p2.landed || p2.form != 0) {
             return;
         }
-        const float height = readf(rdram, player_object + 4) - p2.beside[1];
-        if (height > 250.0f || height < -150.0f) { // a jump goes up 250
+        const float y = readf(rdram, player_object + 4);
+        const bool standing = p2_standing.update(y);
+        const bool on_wall = y - p2.beside[1] > 250.0f; // a jump goes up 250
+        const bool past_ledge = p1_standing.known && y < p1_standing.ground - 150.0f;
+        if ((on_wall || past_ledge) && p2.place + 1 < 5) {
             p2.place++;
             p2.place_updates = 0;
+            p2_standing = {};
+            if (p1_standing.known) { // no second fall from the sky
+                p2.beside[1] = std::min(p2.beside[1], p1_standing.ground + 40.0f);
+            }
             put_beside(rdram);
+        } else if (standing || ++p2.place_updates > 120) {
+            p2.landed = true;
         }
     }
 
@@ -792,6 +824,8 @@ namespace {
             p2.beside_by = 100.0f;
         }
         p2.place = p2.place_updates = 0;
+        p2.landed = false;
+        p2_standing = {};
         put_beside(rdram);
         byte_at(rdram, at.health) = byte_at(rdram, at.max_health);
         p2.state.save(rdram, at);
@@ -944,6 +978,9 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
         return;
     }
     p2.updates++;
+    if (read32(rdram, at->game_paused) == 0) {
+        p1_standing.update(readf(rdram, player_object + 4));
+    }
 
     // BMH_DEBUG_CLEAR=<updates>[:2]: a test clears the stage by its first
     // exit after that many of the stage's updates, as player 2 with ":2".
@@ -1239,6 +1276,7 @@ extern "C" void bmh_coop_slots_cleared(uint8_t* rdram, void* ctx) {
     (void)ctx;
     p2.status = Status::Out;
     p2.updates = 0;
+    p1_standing = {};
 }
 
 extern "C" void bmh_coop_player2_draw(uint8_t* rdram, void* vctx, int pass) {
@@ -1249,7 +1287,9 @@ extern "C" void bmh_coop_player2_draw(uint8_t* rdram, void* vctx, int pass) {
     }
     as_player2(rdram, *at, p2.state, [&] {
         const uint32_t start = bmh::player_colors::display_list_head(rdram);
+        bmh_object_player2(true);
         (pass == 0 ? at->draw : at->draw2)(rdram, ctx);
+        bmh_object_player2(false);
         bmh::player_colors::recolor(rdram, 1, start);
     });
 }

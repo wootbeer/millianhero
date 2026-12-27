@@ -88,6 +88,9 @@
   tried on a device yet.
 
 ### Fixed
+- Player 2 jumped back up into the sky several times when dropping into a stage that starts in the air.
+- Above the original framerate, player 2's parts could be drawn in between with player 1's when one of them
+  wasn't drawn, as when blinking after a hit.
 - Thin blue lines around and beside sprites in the menus above the original resolution, as on the stage select.
 - Co-op: in stages that start in a narrow place, player 2 came in on top of the walls.
 - Co-op: the bomb and fire rows had player 2 on top, the health rows player 1. Player 1 is now first in both.

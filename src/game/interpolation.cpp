@@ -38,6 +38,7 @@ namespace {
 
     constexpr uint32_t kCameraId = 0x424D0001;
     constexpr uint32_t kObjectId = 0x43000000;
+    constexpr uint32_t kPlayer2Id = 0x44000000;
 
     // More than this in one update of the game is a cut to another place, not a move.
     constexpr double kCutDistance = 400.0;
@@ -51,6 +52,7 @@ namespace {
     Camera last_camera{};
     uint32_t object = 0;
     uint32_t part = 0;
+    bool player2 = false; // drawing player 2, who is in player 1's objects for that
     float model_times[kModelCount]{};
 
     gpr kseg0(uint32_t address) {
@@ -178,6 +180,12 @@ extern "C" void bmh_object(uint32_t id, uint32_t which) {
     part = which;
 }
 
+// Player 1 and 2 must not share IDs: when one isn't drawn (blinking after a hit, joining), the other's
+// parts would be paired with theirs.
+extern "C" void bmh_object_player2(bool drawing) {
+    player2 = drawing;
+}
+
 // `at`: the address of the end of the list being written.
 extern "C" void bmh_object_begin(uint8_t* rdram, uint32_t at, uint32_t model) {
     uint32_t id = 0;
@@ -194,7 +202,7 @@ extern "C" void bmh_object_begin(uint8_t* rdram, uint32_t at, uint32_t model) {
         if (!jumped || (kind != kExplosion && kind != kGoalArrows)) {
             // The model's address is a multiple of 8 in 8 MB: 20 bits, folded to 14.
             const uint32_t bits = (model & 0x7FFFFF) >> 3;
-            id = kObjectId | (object << 16) | (part << 14) | ((bits ^ (bits >> 14)) & 0x3FFF);
+            id = (player2 ? kPlayer2Id : kObjectId) | (object << 16) | (part << 14) | ((bits ^ (bits >> 14)) & 0x3FFF);
         }
     }
     List list(rdram, kseg0(at));
