@@ -157,6 +157,13 @@ foreach(ver IN LISTS BMH_VERSIONS)
     string(TOUPPER ${ver} VER)
     set(out ${CMAKE_SOURCE_DIR}/RecompiledFuncs/${ver})
     set(rom "${CMAKE_SOURCE_DIR}/${BMH_ROM_${ver}}")
+    # No ROM here, but the game in the build folder has it (a portable copy keeps the ROMs loaded into
+    # it, in this same format): without one the recompiled code can't follow a pull.
+    set(loaded_rom ${CMAKE_BINARY_DIR}/bmh.n64.${ver}.1.0.z64)
+    if (NOT EXISTS "${rom}" AND EXISTS "${loaded_rom}" AND NOT CMAKE_CROSSCOMPILING)
+        message(STATUS "Copying the ${VER} ROM from the build folder to ${BMH_ROM_${ver}}")
+        configure_file("${loaded_rom}" "${rom}" COPYONLY)
+    endif()
     if (EXISTS "${rom}" AND NOT BMH_RSP_TOML)
         set(BMH_RSP_TOML aspMain.${ver}.toml)
     endif()
@@ -209,6 +216,23 @@ foreach(ver IN LISTS BMH_VERSIONS)
         add_custom_target(RecompiledFuncsGen_${ver} DEPENDS ${CMAKE_BINARY_DIR}/recompiled_funcs_${ver}.stamp)
         add_dependencies(RecompiledFuncs_${ver} RecompiledFuncsGen_${ver})
     endif()
+
+    # Code from an older .toml is an error, not a game with things missing.
+    set(regen_stamp ${CMAKE_BINARY_DIR}/recompiled_funcs_${ver}.stamp)
+    set(check_stamp ${CMAKE_BINARY_DIR}/recompiled_funcs_${ver}_checked.stamp)
+    set(check_after "")
+    if (TARGET RecompiledFuncsGen_${ver})
+        set(check_after ${regen_stamp})
+    endif()
+    add_custom_command(OUTPUT ${check_stamp}
+        COMMAND ${CMAKE_COMMAND} -DTOML=${CMAKE_SOURCE_DIR}/bmh.${ver}.toml -DFUNCS=${out} -DVERSION=${ver}
+            "-DROM=${rom}" -DREGEN_STAMP=${regen_stamp} -DSTAMP=${check_stamp}
+            -P ${CMAKE_SOURCE_DIR}/cmake/CheckRecompiledFuncs.cmake
+        DEPENDS ${CMAKE_SOURCE_DIR}/bmh.${ver}.toml ${CMAKE_SOURCE_DIR}/cmake/CheckRecompiledFuncs.cmake ${funcs_c} ${check_after}
+        COMMENT "Checking RecompiledFuncs/${ver}/ is up to date"
+        VERBATIM)
+    add_custom_target(RecompiledFuncsCheck_${ver} DEPENDS ${check_stamp})
+    add_dependencies(RecompiledFuncs_${ver} RecompiledFuncsCheck_${ver})
 endforeach()
 
 if (NOT BMH_VERSION_LIBS)

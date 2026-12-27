@@ -86,6 +86,9 @@
   tried on a device yet.
 
 ### Fixed
+- Building with game code generated before a pull now stops with what to do. It
+  used to build and run, with the changes since then missing (smooth movement,
+  co-op). A ROM loaded into the game in the build folder is used to regenerate it.
 - Second Player with a keyboard and one controller: the controller was always
   player 1's, so nobody could join. With one controller connected, player 1 now
   plays with the keyboard and the controller joins as player 2 in a stage. Player

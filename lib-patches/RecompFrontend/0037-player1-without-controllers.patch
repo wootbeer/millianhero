@@ -1,0 +1,40 @@
+diff --git a/recompinput/include/recompinput/input_state.h b/recompinput/include/recompinput/input_state.h
+index 16e9501..41dd390 100644
+--- a/recompinput/include/recompinput/input_state.h
++++ b/recompinput/include/recompinput/input_state.h
+@@ -47,7 +47,9 @@ namespace recompinput {
+     // In single player mode, a second player's controller (a joystick instance ID, -1 for none):
+     // player 1 (controller_num 0) reads every controller but that one, and player 2
+     // (controller_num 1) only that one, with the controller bindings (no keyboard).
+-    void set_second_player_controller(SDL_JoystickID joystick_id);
++    // `player1_none`: player 1 reads no controller at all while there is a second player (they're on
++    // the keyboard; one pad listed twice would still move them).
++    void set_second_player_controller(SDL_JoystickID joystick_id, bool player1_none = false);
+     SDL_JoystickID get_second_player_controller();
+     // A connected controller other than `except` with a button held, or -1.
+     SDL_JoystickID get_controller_pressing_button(SDL_JoystickID except);
+diff --git a/recompinput/src/input_state.cpp b/recompinput/src/input_state.cpp
+index eafc8a8..12c0797 100644
+--- a/recompinput/src/input_state.cpp
++++ b/recompinput/src/input_state.cpp
+@@ -141,7 +141,10 @@ void recompinput::update_rumble() {
+ 
+ static std::atomic<SDL_JoystickID> second_player_controller = -1;
+ 
+-void recompinput::set_second_player_controller(SDL_JoystickID joystick_id) {
++static std::atomic<bool> player1_reads_none = false;
++
++void recompinput::set_second_player_controller(SDL_JoystickID joystick_id, bool player1_none) {
++    player1_reads_none.store(player1_none);
+     second_player_controller.store(joystick_id);
+ }
+ 
+@@ -158,7 +161,7 @@ static SDL_JoystickID joystick_id_of(SDL_GameController* controller) {
+ static bool single_player_reads(int controller_num, SDL_JoystickID joystick_id) {
+     const SDL_JoystickID second = second_player_controller.load();
+     const bool is_second = second >= 0 && joystick_id == second;
+-    return controller_num == 0 ? !is_second : (controller_num == 1 && is_second);
++    return controller_num == 0 ? !is_second && !(second >= 0 && player1_reads_none.load()) : (controller_num == 1 && is_second);
+ }
+ 
+ SDL_JoystickID recompinput::get_controller_pressing_button(SDL_JoystickID except) {

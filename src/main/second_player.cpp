@@ -9,12 +9,16 @@
 // first to press a button, and player 2 the next. Player 1 on the keyboard (or
 // Android's touch controls) has none, so the first one to press a button in a
 // stage is player 2's; it goes on working the game's menus and maps, which only
-// read port 1, as player 1's until then and between stages.
+// read port 1, as player 1's until then and between stages. Automatic takes
+// player 1 to be on the keyboard with one controller connected, or once its
+// keys have been used in the stage (Windows can list more controllers than
+// there are, or one twice).
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 
 #include "recompinput/input_state.h"
+#include "recompinput/profiles.h"
 
 #include "bmh_config.h"
 #include "bmh_second_player.h"
@@ -36,6 +40,32 @@ namespace {
         return last != 0 && now_ms() - last < 500;
     }
 
+    // Any key of player 1's keyboard controls for the game held.
+    bool keyboard_used() {
+        using recompinput::GameInput;
+        const int profile = recompinput::profiles::get_sp_keyboard_profile_index();
+        if (profile < 0) {
+            return false;
+        }
+        for (int input = 0; input < (int)GameInput::COUNT; input++) {
+            const bool axis = input >= (int)GameInput::Y_AXIS_POS && input <= (int)GameInput::X_AXIS_POS;
+            const bool button = input >= (int)GameInput::A && input <= (int)GameInput::DPAD_RIGHT;
+            if (!axis && !button) {
+                continue;
+            }
+            for (size_t i = 0; i < recompinput::num_bindings_per_input; i++) {
+                const recompinput::InputField& field = recompinput::profiles::get_input_binding(profile, (GameInput)input, i);
+                if (field.input_type == recompinput::InputType::Keyboard && recompinput::get_input_digital(0, field)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // The keyboard has been used in this stage, with no controller joined before that.
+    bool keyboard_in_stage = false;
+
     bool player1_on_keyboard() {
         switch (bmh::config::get_player1_controls()) {
         case bmh::config::Player1Controls::Keyboard:
@@ -46,7 +76,7 @@ namespace {
 #if defined(__ANDROID__)
             return false; // a handheld's own controls are often the only ones
 #else
-            return recompinput::get_connected_controller_count() == 1;
+            return keyboard_in_stage || recompinput::get_connected_controller_count() == 1;
 #endif
         }
     }
@@ -70,8 +100,11 @@ void bmh::second_player::update() {
     if (player1 >= 0 && !recompinput::is_controller_connected(player1)) {
         player1 = -1;
     }
-    const bool keyboard = on && player1_on_keyboard();
     const bool in_stage = stage_running();
+    if (p2 < 0) {
+        keyboard_in_stage = on && in_stage && (keyboard_in_stage || keyboard_used());
+    }
+    const bool keyboard = on && player1_on_keyboard();
     if (keyboard) {
         player1 = -1;
         if (p2 < 0 && in_stage && !recompinput::game_input_disabled()) {
@@ -96,9 +129,7 @@ void bmh::second_player::update() {
     }
     // Player 1 on the keyboard: outside a stage player 2's controller is player 1's too.
     const SDL_JoystickID apart = keyboard && !in_stage ? -1 : p2;
-    if (apart != recompinput::get_second_player_controller()) {
-        recompinput::set_second_player_controller(apart);
-    }
+    recompinput::set_second_player_controller(apart, keyboard);
 }
 
 bool bmh::second_player::joined() {

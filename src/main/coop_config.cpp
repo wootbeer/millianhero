@@ -69,7 +69,8 @@ void bmh::config::add_coop_tab() {
 #else
         "With a second player: what player 1 plays with."
         "<br/><br/>"
-        "<b>Automatic</b>: the keyboard if one controller is connected, else a controller."
+        "<b>Automatic</b>: the keyboard if one controller is connected or its keys have been "
+        "used in the stage, else a controller."
         "<br/>"
         "<b>Keyboard</b>: the first controller to press a button in a stage is player 2's, however "
         "many are connected."
