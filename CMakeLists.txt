@@ -372,7 +372,7 @@ if (WIN32)
     if (EXISTS ${CMAKE_SOURCE_DIR}/icons/app.res)
         target_link_libraries(BombermanHeroRecompiled PRIVATE ${CMAKE_SOURCE_DIR}/icons/app.res)
     endif()
-    target_link_libraries(BombermanHeroRecompiled PRIVATE SDL2 Winmm.lib Urlmon.lib)
+    target_link_libraries(BombermanHeroRecompiled PRIVATE SDL2 Winmm.lib Urlmon.lib Ws2_32.lib Winhttp.lib)
 endif()
 
 if (APPLE)
