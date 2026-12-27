@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 ### Added
-- Keep Player 2 in View (Co-op tab, off by default): player 2 stops at the picture's edge until player 1 moves the camera.
+- Keep Player 2 in View (Co-op tab): Off, Player 2 Stops (at the picture's edge, until player 1 moves the
+  camera) or Both Stop (player 1 can't leave player 2 behind either).
 - The European version, from its own ROM, with everything the USA version has:
   cheats, hacks, co-op, netplay (tagged EU in the public games) and the
   widescreen HUD and sky. It runs at 50 frames a second, as on a European N64.
@@ -87,6 +88,7 @@
   tried on a device yet.
 
 ### Fixed
+- Co-op: in stages that start in a narrow place, player 2 came in on top of the walls.
 - Co-op: the bomb and fire rows had player 2 on top, the health rows player 1. Player 1 is now first in both.
 - Building with game code generated before a pull now stops with what to do. It
   used to build and run, with the changes since then missing (smooth movement,

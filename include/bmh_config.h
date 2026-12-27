@@ -36,8 +36,9 @@ namespace bmh::config {
     bool get_coop_shared_health();
     // Co-op Friendly Fire (General tab): one player's blasts hurt the other.
     bool get_coop_friendly_fire();
-    // Keep Player 2 in View (Co-op tab): player 2 stops at the picture's edge.
-    bool get_coop_player2_in_view();
+    // Keep Player 2 in View (Co-op tab): player 2 stops at the picture's edge, or both players do.
+    enum class KeepInView : uint32_t { Off, Player2, Both };
+    KeepInView get_coop_keep_in_view();
     // Player 1 or 2's Color: an index into player_color_names()
     // (src/game/player_colors.cpp), and the hue for Custom.
     uint32_t get_player_color(int player);
@@ -51,7 +52,7 @@ namespace bmh::config {
     struct SharedSettings {
         uint32_t coop_health = 1;   // Co-op Health: 0 Shared, 1 Separate
         uint32_t friendly_fire = 0;
-        uint32_t player2_in_view = 0;
+        uint32_t keep_in_view = 0; // KeepInView
         uint32_t cheats[kSharedCheats] = {}; // each Cheats and Hacks option's value (bmh::cheats::list())
         uint32_t color[4] = {};     // each port's player's Color
         uint32_t hue[4] = {};       // and Custom Hue

@@ -16,7 +16,7 @@ namespace {
     const std::string player1_controls_id = "player1_controls";
     const std::string coop_health_id = "coop_health";
     const std::string coop_friendly_fire_id = "coop_friendly_fire";
-    const std::string coop_in_view_id = "coop_player2_in_view";
+    const std::string coop_in_view_id = "coop_keep_in_view";
     const std::string color_id[2] = { "player1_color", "player2_color" };
     const std::string hue_id[2] = { "player1_hue", "player2_hue" };
 
@@ -117,15 +117,27 @@ void bmh::config::add_coop_tab() {
         "blasts hurt them either way, as with one player.",
         false
     );
-    coop.add_bool_option(
+    coop.add_enum_option(
         coop_in_view_id,
         "Keep Player 2 in View",
-        "With a second player: player 2 can't walk out of the picture, and waits at its edge until "
-        "player 1 moves the camera. If the camera leaves player 2 behind, they can walk back freely."
+        "With a second player: whether player 2 can end up outside the picture."
+        "<br/><br/>"
+        "<b>Off</b>: player 2 can walk out of it, and player 1 can leave them behind."
+        "<br/>"
+        "<b>Player 2 Stops</b>: player 2 waits at the picture's edge until player 1 moves the camera. "
+        "Player 1 can still leave them behind; they can then walk back freely."
+        "<br/>"
+        "<b>Both Stop</b>: player 1 also stops where going on would leave player 2 behind, until "
+        "player 2 catches up."
         "<br/><br/>"
         "On foot only, not in the vehicle stages. In netplay the edges are those of a 4:3 picture, "
         "which every player's window shows.",
-        false
+        std::vector<recomp::config::ConfigOptionEnumOption>{
+            {(uint32_t)bmh::config::KeepInView::Off, "Off", "Off"},
+            {(uint32_t)bmh::config::KeepInView::Player2, "Player2", "Player 2 Stops"},
+            {(uint32_t)bmh::config::KeepInView::Both, "Both", "Both Stop"},
+        },
+        (uint32_t)bmh::config::KeepInView::Off
     );
 
     std::vector<recomp::config::ConfigOptionEnumOption> colors;
@@ -193,14 +205,14 @@ bool bmh::config::get_coop_friendly_fire() {
     return std::get<bool>(recompui::config::get_config(coop_tab_id).get_option_value(coop_friendly_fire_id));
 }
 
-bool bmh::config::get_coop_player2_in_view() {
+bmh::config::KeepInView bmh::config::get_coop_keep_in_view() {
     if (const SharedSettings* s = in_use()) {
-        return s->player2_in_view != 0;
+        return (KeepInView)s->keep_in_view;
     }
     if (!options_added) {
-        return false;
+        return KeepInView::Off;
     }
-    return std::get<bool>(recompui::config::get_config(coop_tab_id).get_option_value(coop_in_view_id));
+    return (KeepInView)std::get<uint32_t>(recompui::config::get_config(coop_tab_id).get_option_value(coop_in_view_id));
 }
 
 uint32_t bmh::config::get_player_color(int player) {
@@ -227,7 +239,7 @@ bmh::config::SharedSettings bmh::config::get_shared_settings() {
     SharedSettings settings;
     settings.coop_health = get_coop_shared_health() ? 0u : 1u;
     settings.friendly_fire = get_coop_friendly_fire() ? 1u : 0u;
-    settings.player2_in_view = get_coop_player2_in_view() ? 1u : 0u;
+    settings.keep_in_view = (uint32_t)get_coop_keep_in_view();
     settings.english_text = get_english_text() && bmh::english_text::available() ? 1u : 0u;
     bmh::cheats::get_values(settings.cheats, kSharedCheats);
     for (int player = 0; player < 2; player++) {
@@ -251,7 +263,7 @@ std::string bmh::config::describe_shared_settings(const SharedSettings& settings
     std::string text;
     text += std::string("Co-op Health: ") + (settings.coop_health == 0 ? "Shared" : "Separate") + "\n";
     text += std::string("Friendly Fire: ") + (settings.friendly_fire != 0 ? "On" : "Off") + "\n";
-    text += std::string("Keep Player 2 in View: ") + (settings.player2_in_view != 0 ? "On" : "Off") + "\n";
+    text += std::string("Keep Player 2 in View: ") + (settings.keep_in_view == 0 ? "Off" : settings.keep_in_view == 1 ? "Player 2 Stops" : "Both Stop") + "\n";
     if (settings.english_text != 0) {
         text += "English Text (Japanese Version): On\n";
     }

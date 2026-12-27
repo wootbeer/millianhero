@@ -409,9 +409,16 @@ namespace {
         int updates = 0; // in this stage
         int down_updates = 0;
         uint8_t form = 0; // the player's form (vehicle) it joined in
+        // Where it came in, to be beside, and which of the places there it's at (find_room).
+        float beside[3] = {}, beside_by = 0;
+        int place = 0, place_updates = 0;
         // Keep Player 2 in View: where it was at the last update, and the height of the ground it was last on.
         double last[3] = {};
+        double speed[2] = {}; // x and z
         double ground = 0;
+        // And player 1's, and the camera's: how much of player 1's walking it follows.
+        double p1_last[3] = {}, p1_speed[2] = {}, last_eye[3] = {};
+        double follows[2] = { 1, 1 };
         Snapshot state;
         bool bombs[bomb_count] = {}; // the bombs player 2 made
         bool blasts[blast_count] = {}; // and their blasts
@@ -492,103 +499,107 @@ namespace {
         return every;
     }
 
-    // Keep Player 2 in View: takes the part of player 2's stick that would walk them (from x, y, z)
-    // over the picture's edge, so they stop there or slide along it. Only the stick, never the
-    // position, which the game's ground and walls have set. The same on every device in netplay,
-    // as in portable_sincos: +, -, *, / and sqrt.
-    void keep_in_view(uint8_t* rdram, double (&feet)[3], ActiveController& a) {
-        constexpr double tan_half_height = 0.46630765815499859; // of 50 degrees, the game's view
-        constexpr double brake = 1.5;     // the game's: how much slower each update without the stick
-        constexpr double side = 70;       // room for the body at the sides
-        constexpr double bottom = 20, top = -40; // for the feet at the bottom and the top
-        constexpr double behind = 100;    // this far out, the camera has left them: free to walk back
+    bool normalize(double (&v)[3]) {
+        const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!(l > 1e-6) || !std::isfinite(l)) {
+            return false;
+        }
+        for (double& c : v) {
+            c /= l;
+        }
+        return true;
+    }
 
-        // The speed, none after coming back or a warp. In a jump the ground they left counts, or
-        // jumping would carry them over the bottom.
-        double speed[2] = { feet[0] - p2.last[0], feet[2] - p2.last[2] };
-        const bool moved_on = std::fabs(speed[0]) > 60 || std::fabs(speed[1]) > 60 || std::fabs(feet[1] - p2.last[1]) > 100;
-        if (moved_on) {
-            speed[0] = speed[1] = 0;
-        }
-        if (moved_on || feet[1] == p2.last[1] || feet[1] < p2.ground) {
-            p2.ground = feet[1];
-        }
-        for (int i = 0; i < 3; i++) {
-            p2.last[i] = feet[i];
-        }
-        feet[1] = p2.ground;
+    // Keep Player 2 in View. Only sticks are held back, never a position, which the game's ground
+    // and walls have set. The same on every device in netplay, as in portable_sincos: +, -, *, /
+    // and sqrt.
+    //
+    // The picture's four edges (left, right, bottom, top), as planes through the camera's eye,
+    // and how far inside each one player 2 is.
+    struct PictureEdges {
+        double normal[4][3];
+        double inside[4];
+        double across[3]; // level, to the picture's right
 
+        bool set(uint8_t* rdram, const double (&feet)[3]) {
+            constexpr double tan_half_height = 0.46630765815499859; // of 50 degrees, the game's view
+            constexpr double side = 70;              // room for the body at the sides
+            constexpr double bottom = 20, top = -40; // for the feet at the bottom and the top
+            double eye[3], front[3], up[3], right[3];
+            for (uint32_t i = 0; i < 3; i++) {
+                eye[i] = readf(rdram, view_eye + i * 4);
+                front[i] = readf(rdram, view_at + i * 4) - eye[i];
+                up[i] = readf(rdram, view_up + i * 4);
+            }
+            auto cross = [](const double (&p)[3], const double (&q)[3], double (&out)[3]) {
+                out[0] = p[1] * q[2] - p[2] * q[1];
+                out[1] = p[2] * q[0] - p[0] * q[2];
+                out[2] = p[0] * q[1] - p[1] * q[0];
+            };
+            if (!normalize(front)) {
+                return false;
+            }
+            cross(front, up, right);
+            if (!normalize(right)) {
+                return false;
+            }
+            cross(right, front, up);
+            const double wide = tan_half_height * view_ratio(), high = tan_half_height;
+            for (int i = 0; i < 3; i++) {
+                normal[0][i] = front[i] * wide + right[i];
+                normal[1][i] = front[i] * wide - right[i];
+                normal[2][i] = front[i] * high + up[i];
+                normal[3][i] = front[i] * high - up[i];
+            }
+            const double room[4] = { side, side, bottom, top };
+            for (int e = 0; e < 4; e++) {
+                normalize(normal[e]);
+                inside[e] = -room[e];
+                for (int i = 0; i < 3; i++) {
+                    inside[e] += normal[e][i] * (feet[i] - eye[i]);
+                }
+            }
+            across[0] = right[0];
+            across[1] = 0;
+            across[2] = right[2];
+            return normalize(across);
+        }
+
+        // Too far out for a stick to have done it: the camera turned, or a player fell or was
+        // moved. Then nobody is held back, so nobody gets stuck.
+        bool left_behind(double by) const {
+            return !(inside[0] > -by && inside[1] > -by && inside[2] > -by && inside[3] > -by);
+        }
+    };
+
+    // How far a player at this speed goes once they let go of the stick, after one more update.
+    // The game's braking: this much slower each update.
+    constexpr double brake = 1.5;
+    void coast(const double (&speed)[2], double (&to)[2]) {
+        const double updates = 1 + std::sqrt(speed[0] * speed[0] + speed[1] * speed[1]) / (2 * brake);
+        to[0] = speed[0] * updates;
+        to[1] = speed[1] * updates;
+    }
+
+    // Takes the part of a player's stick that would have player 2 stop outside the picture.
+    // `moves`: how player 2 moves in the picture as this player moves by one, in x and z.
+    // `anyway`: how much player 2 still moves in it whatever this player does.
+    void hold_stick(const PictureEdges& edges, ActiveController& a, const double (&speed)[2],
+        const double (&moves)[2], const double (&anyway)[2]) {
         const double length = std::sqrt((double)a.x * a.x + (double)a.y * a.y);
         if (!(length > 0)) {
             return;
         }
-        auto normalize = [](double (&v)[3]) {
-            const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            if (!(l > 1e-6) || !std::isfinite(l)) {
-                return false;
-            }
-            for (double& c : v) {
-                c /= l;
-            }
-            return true;
-        };
-        auto cross = [](const double (&p)[3], const double (&q)[3], double (&out)[3]) {
-            out[0] = p[1] * q[2] - p[2] * q[1];
-            out[1] = p[2] * q[0] - p[0] * q[2];
-            out[2] = p[0] * q[1] - p[1] * q[0];
-        };
-        double eye[3], front[3], up[3], right[3];
-        for (uint32_t i = 0; i < 3; i++) {
-            eye[i] = readf(rdram, view_eye + i * 4);
-            front[i] = readf(rdram, view_at + i * 4) - eye[i];
-            up[i] = readf(rdram, view_up + i * 4);
-        }
-        if (!normalize(front)) {
-            return;
-        }
-        cross(front, up, right);
-        if (!normalize(right)) {
-            return;
-        }
-        cross(right, front, up);
-
-        // The picture's four edges, as planes through the eye: how far inside each one is.
-        struct Edge { double normal[3]; double room; };
-        const double wide = tan_half_height * view_ratio(), high = tan_half_height;
-        Edge edges[4] = { { {}, side }, { {}, side }, { {}, bottom }, { {}, top } };
-        for (int i = 0; i < 3; i++) {
-            edges[0].normal[i] = front[i] * wide + right[i];
-            edges[1].normal[i] = front[i] * wide - right[i];
-            edges[2].normal[i] = front[i] * high + up[i];
-            edges[3].normal[i] = front[i] * high - up[i];
-        }
-        double inside[4];
-        for (int e = 0; e < 4; e++) {
-            normalize(edges[e].normal);
-            inside[e] = -edges[e].room;
-            for (int i = 0; i < 3; i++) {
-                inside[e] += edges[e].normal[i] * (feet[i] - eye[i]);
-            }
-            if (!(inside[e] > -behind)) {
-                return;
-            }
-        }
-
-        if (debug_positions() && p2.updates % debug_position_every() == 0) {
-            std::fprintf(stderr, "[BMH COOP] view: eye %.0f %.0f %.0f, front %.2f %.2f %.2f, inside left %.0f right %.0f bottom %.0f top %.0f\n",
-                eye[0], eye[1], eye[2], front[0], front[1], front[2], inside[0], inside[1], inside[2], inside[3]);
-        }
-
         // The stick walks right to +x and up to -z.
         double x = a.x / length, z = -a.y / length;
-        // Whether they'd stop inside, let go of after one more update this way.
         auto stays = [&](double push_x, double push_z) {
-            const double vx = speed[0] + push_x * brake, vz = speed[1] + push_z * brake;
-            const double updates = 1 + std::sqrt(vx * vx + vz * vz) / (2 * brake);
-            const double to_x = vx * updates, to_z = vz * updates;
+            const double pushed[2] = { speed[0] + push_x * brake, speed[1] + push_z * brake };
+            double to[2];
+            coast(pushed, to);
             for (int e = 0; e < 4; e++) {
-                const double out = edges[e].normal[0] * to_x + edges[e].normal[2] * to_z;
-                if (out < -1e-6 && inside[e] + out < 0) {
+                const double nx = edges.normal[e][0], nz = edges.normal[e][2];
+                const double out = nx * to[0] * moves[0] + nz * to[1] * moves[1];
+                if (out < -1e-6 && edges.inside[e] + out + nx * anyway[0] + nz * anyway[1] < 0) {
                     return false;
                 }
             }
@@ -599,10 +610,7 @@ namespace {
         }
         // Over an edge: what's left of it across the picture or into it, if that stays inside, so
         // they slide along the edge only when pushed that way too.
-        double across[3] = { right[0], 0, right[2] };
-        if (!normalize(across)) {
-            return;
-        }
+        const double (&across)[3] = edges.across;
         const double by_x = x * across[0] + z * across[2], by_z = x * across[2] - z * across[0];
         const double across_x = across[0] * by_x, across_z = across[2] * by_x;
         const double into_x = across[2] * by_z, into_z = -across[0] * by_z;
@@ -614,6 +622,105 @@ namespace {
         a.y = (float)(-z * length);
     }
 
+    // A player's level speed, from where they were an update ago; none after a warp.
+    bool speed_from(const double (&now)[3], double (&last)[3], double (&speed)[2]) {
+        speed[0] = now[0] - last[0];
+        speed[1] = now[2] - last[2];
+        const bool warped = std::fabs(speed[0]) > 60 || std::fabs(speed[1]) > 60 || std::fabs(now[1] - last[1]) > 100;
+        if (warped) {
+            speed[0] = speed[1] = 0;
+        }
+        for (int i = 0; i < 3; i++) {
+            last[i] = now[i];
+        }
+        return warped;
+    }
+
+    void position(uint8_t* rdram, uint32_t addr, double (&out)[3]) {
+        for (uint32_t i = 0; i < 3; i++) {
+            out[i] = readf(rdram, addr + i * 4);
+        }
+    }
+
+    // Both Stop: this far out, player 1 is let go on. Player 2 Stops: player 2 can walk back freely.
+    constexpr double both_behind = 200, player2_behind = 100;
+
+    // Player 2's stick, with player 2 in the player's place.
+    void keep_player2_in_view(uint8_t* rdram, ActiveController& a) {
+        double feet[3];
+        position(rdram, player_object, feet);
+        // In a jump the ground they left counts, or jumping would carry them over the bottom.
+        const double last_height = p2.last[1];
+        const bool warped = speed_from(feet, p2.last, p2.speed);
+        if (warped || feet[1] == last_height || feet[1] < p2.ground) {
+            p2.ground = feet[1];
+        }
+        const bmh::config::KeepInView keep = bmh::config::get_coop_keep_in_view();
+        if (keep == bmh::config::KeepInView::Off || p2.form != 0) {
+            return;
+        }
+        const bool both = keep == bmh::config::KeepInView::Both;
+        feet[1] = p2.ground;
+        PictureEdges edges;
+        if (!edges.set(rdram, feet)) {
+            return;
+        }
+        if (debug_positions() && p2.updates % debug_position_every() == 0) {
+            std::fprintf(stderr, "[BMH COOP] view: inside left %.0f right %.0f bottom %.0f top %.0f, camera follows %.2f %.2f\n",
+                edges.inside[0], edges.inside[1], edges.inside[2], edges.inside[3], p2.follows[0], p2.follows[1]);
+        }
+        if (edges.left_behind(both ? both_behind : player2_behind)) {
+            return;
+        }
+        double anyway[2] = {};
+        if (both) {
+            coast(p2.p1_speed, anyway);
+            anyway[0] *= -p2.follows[0];
+            anyway[1] *= -p2.follows[1];
+        }
+        hold_stick(edges, a, p2.speed, { 1, 1 }, anyway);
+    }
+
+    // Both Stop: player 1's, before their update. The camera goes along with player 1, mostly one
+    // to one an update later, but less or not at all where a stage stops it: `follows` is how much
+    // it did when they last walked.
+    void keep_player2_with_player1(uint8_t* rdram, const Places& at) {
+        double feet[3], eye[3], eye_speed[2];
+        position(rdram, player_object, feet);
+        position(rdram, view_eye, eye);
+        const double before[2] = { p2.p1_speed[0], p2.p1_speed[1] };
+        const bool cut = speed_from(eye, p2.last_eye, eye_speed);
+        const bool warped = speed_from(feet, p2.p1_last, p2.p1_speed);
+        for (int i = 0; i < 2; i++) {
+            if (cut || warped) {
+                p2.follows[i] = 1;
+            } else if (std::fabs(before[i]) > 6) {
+                p2.follows[i] = std::min(std::max(eye_speed[i] / before[i], 0.0), 1.25);
+            }
+        }
+        if (bmh::config::get_coop_keep_in_view() != bmh::config::KeepInView::Both || p2.status != Status::Live ||
+            p2.form != 0 || byte_at(rdram, at.form) != 0) {
+            return;
+        }
+        double other[3] = { p2.last[0], p2.ground, p2.last[2] };
+        PictureEdges edges;
+        if (!edges.set(rdram, other) || edges.left_behind(both_behind)) {
+            return;
+        }
+        ActiveController a = save_active(rdram, at);
+        double anyway[2];
+        coast(p2.speed, anyway);
+        // Some cameras look ahead of player 1, going faster than them, and on after they stop, until
+        // they're this far ahead: that's still to come.
+        constexpr double look_ahead = 250;
+        if (p2.follows[0] > 1.1 && p2.p1_speed[0] != 0) { // sideways only
+            const double ahead = eye[0] - feet[0];
+            anyway[0] -= p2.p1_speed[0] > 0 ? std::max(look_ahead - ahead, 0.0) : std::min(-look_ahead - ahead, 0.0);
+        }
+        hold_stick(edges, a, p2.p1_speed, { -p2.follows[0], -p2.follows[1] }, anyway);
+        load_active(rdram, at, a);
+    }
+
     bool live() {
         return p2.status == Status::Live;
     }
@@ -621,6 +728,30 @@ namespace {
     void log(const char* what) {
         if (bmh::debug_log_enabled()) {
             std::fprintf(stderr, "[BMH COOP] player 2 %s\n", what);
+        }
+    }
+
+    // The places beside where player 2 comes in: right, left, in front, behind, and the very place.
+    constexpr float kPlaces[5][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 0, 0 } };
+
+    // With player 2 in the player's place.
+    void put_beside(uint8_t* rdram) {
+        writef(rdram, player_object, p2.beside[0] + kPlaces[p2.place][0] * p2.beside_by);
+        writef(rdram, player_object + 4, p2.beside[1]);
+        writef(rdram, player_object + 8, p2.beside[2] + kPlaces[p2.place][1] * p2.beside_by);
+    }
+
+    // After player 2's update, with it in the player's place, just after it came in: inside a wall
+    // the game has put it on top of that, and past a ledge it falls. Then the next place.
+    void find_room(uint8_t* rdram) {
+        if (p2.place + 1 >= 5 || p2.place_updates++ > 20 || p2.form != 0) {
+            return;
+        }
+        const float height = readf(rdram, player_object + 4) - p2.beside[1];
+        if (height > 250.0f || height < -150.0f) { // a jump goes up 250
+            p2.place++;
+            p2.place_updates = 0;
+            put_beside(rdram);
         }
     }
 
@@ -650,12 +781,18 @@ namespace {
         }
         at.respawn(rdram, ctx);
         if (beside_player1) {
-            writef(rdram, player_object, p1x + 60.0f);
-            writef(rdram, player_object + 4, p1y + 40.0f);
-            writef(rdram, player_object + 8, p1z);
+            p2.beside[0] = p1x;
+            p2.beside[1] = p1y + 40.0f;
+            p2.beside[2] = p1z;
+            p2.beside_by = 60.0f;
         } else {
-            writef(rdram, player_object, readf(rdram, player_object) + 100.0f);
+            for (uint32_t i = 0; i < 3; i++) {
+                p2.beside[i] = readf(rdram, player_object + i * 4);
+            }
+            p2.beside_by = 100.0f;
         }
+        p2.place = p2.place_updates = 0;
+        put_beside(rdram);
         byte_at(rdram, at.health) = byte_at(rdram, at.max_health);
         p2.state.save(rdram, at);
         for (int i = 0; i < 2; i++) {
@@ -936,12 +1073,10 @@ extern "C" void bmh_coop_player2_update(uint8_t* rdram, void* vctx) {
     const BlastsBefore blasts(rdram);
     as_player2(rdram, *at, p2.state, [&] {
         ActiveController input = port2(rdram, *at);
-        if (p2.form == 0 && bmh::config::get_coop_player2_in_view()) {
-            double feet[3] = { readf(rdram, player_object), readf(rdram, player_object + 4), readf(rdram, player_object + 8) };
-            keep_in_view(rdram, feet, input);
-        }
+        keep_player2_in_view(rdram, input);
         load_active(rdram, *at, input);
         at->update(rdram, ctx);
+        find_room(rdram);
     });
     blasts.mark_player2s(rdram);
     load_active(rdram, *at, p1_input);
@@ -1153,8 +1288,17 @@ extern "C" void bmh_coop_player1_draw_end(uint8_t* rdram, void* ctx) {
     }
 }
 
+// Player 1's stick as it was, while their update runs on one held back (Keep Player 2 in View).
+static ActiveController player1_stick;
+static bool player1_stick_kept = false;
+
 extern "C" void bmh_coop_before_player(uint8_t* rdram, void* ctx) {
     (void)ctx;
+    if (const Places* at = places(); at != nullptr && live() && read32(rdram, at->game_paused) == 0) {
+        player1_stick = save_active(rdram, *at);
+        player1_stick_kept = true;
+        keep_player2_with_player1(rdram, *at);
+    }
     if (!probe_enabled()) {
         return;
     }
@@ -1162,6 +1306,10 @@ extern "C" void bmh_coop_before_player(uint8_t* rdram, void* ctx) {
 }
 
 extern "C" void bmh_coop_after_player(uint8_t* rdram, void* ctx) {
+    if (const Places* at = places(); at != nullptr && player1_stick_kept) {
+        load_active(rdram, *at, player1_stick);
+        player1_stick_kept = false;
+    }
     if (!probe_enabled() || before.empty()) {
         return;
     }
