@@ -11,6 +11,9 @@ namespace bmh::coop {
     void draw_hud(uint8_t* rdram, recomp_context* ctx);
     // Whether draw_hud draws player 2's part now.
     bool hud_shown(uint8_t* rdram);
+    // Before each drawing of a scene: whether the last one was shown. If not, what blinks doesn't
+    // count it (src/game/overlay_loader.cpp).
+    void count_blinks(uint8_t* rdram, bool shown);
     // How far apart the two bomb and fire rows are. Player 1's, the game's own, moves up by this
     // to be the first, as in the health rows (src/game/hud.cpp).
     constexpr int kHudRow = 20;

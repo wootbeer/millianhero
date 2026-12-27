@@ -446,6 +446,10 @@ first stage is closed; the progress bytes go back when the map ends. Checked in 
   a forward and backward step in turn matched the game code from before this change at 144 Hz here
   (23 of 59 steps backward; none with the current code): that build had old RecompiledFuncs. The
   build now checks them (cmake/CheckRecompiledFuncs.cmake).
+- What blinks counts drawings and hides at every other one (the player after a hit, the health bar on hot
+  floors), so with two per picture it was hidden in all of them. The unsent drawing's count is now taken back
+  (bmh::coop::count_blinks). BMH_DEBUG_HURT=<updates> has both players blink. The scene draw has no other
+  such counter.
 - The camera is multiplied into every object's matrix. RT64 now gets it from guLookAt, and an ID for
   each object's part and model (src/game/interpolation.cpp). A camera that moves over 400 units or turns
   over 30 degrees in one update isn't interpolated.

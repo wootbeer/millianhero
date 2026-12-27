@@ -141,6 +141,9 @@ namespace {
         Range stage_kept[2];
         uint32_t form;        // s8: the player's form, which vehicle (0: on foot)
         uint32_t held_bomb;   // s16: the object of the bomb being held (0: none), in state
+        // u8: counted by each drawing, hidden at every other one: the health bar's last block on hot
+        // floors, the player after a hit. In state.
+        uint32_t blinks[2];
     };
 
     const Places us_places = {
@@ -184,6 +187,7 @@ namespace {
         { { 0x80165242, 1 }, { 0x80165246, 3 } },
         0x8016523E,
         0x8016E100,
+        { 0x8016E115, 0x8016E250 },
     };
     const Places jp_places = {
         jp_func_80087A24, jp_func_80087CE8, jp_func_80087E00, jp_func_80088638, jp_func_8001A728,
@@ -222,6 +226,7 @@ namespace {
         { { 0x8016523C, 1 }, { 0x80165240, 3 } },
         0x80165238,
         0x8016E09C,
+        { 0x8016E0D0, 0x8016E1B4 },
     };
 
     // Europe: the USA version's variables (all at the same addresses here), and its functions.
@@ -1262,6 +1267,28 @@ void bmh::coop::take_over_player1() {
     takeover_requested.store(true);
 }
 
+// The game draws twice for each picture shown (overlay_loader.cpp). With both counted, every picture
+// shown had the player at the same turn: gone from a hit until the blinking was over.
+void bmh::coop::count_blinks(uint8_t* rdram, bool shown) {
+    const Places* at = places();
+    if (at == nullptr) {
+        return;
+    }
+    static uint8_t before[2][2]; // player, counter
+    for (int i = 0; i < 2; i++) {
+        uint8_t* counters[2] = { &byte_at(rdram, at->blinks[i]), p2.state.at_addr(*at, at->blinks[i]) };
+        for (int player = 0; player < 2; player++) {
+            if (counters[player] == nullptr) {
+                continue;
+            }
+            if (!shown) {
+                *counters[player] = before[player][i];
+            }
+            before[player][i] = *counters[player];
+        }
+    }
+}
+
 bool bmh::coop::hud_shown(uint8_t* rdram) {
     const Places* at = places();
     return at != nullptr && p2.status != Status::Out && !p2.state.bytes.empty() && byte_at(rdram, at->hud_shown) != 0;
@@ -1368,6 +1395,19 @@ static bool player1_stick_kept = false;
 
 extern "C" void bmh_coop_before_player(uint8_t* rdram, void* ctx) {
     (void)ctx;
+    // BMH_DEBUG_HURT=<updates>: a test has both players blink as after a hit, after that many updates.
+    static int debug_hurt = [] {
+        const char* v = std::getenv("BMH_DEBUG_HURT");
+        return v != nullptr ? std::atoi(v) : 0;
+    }();
+    if (debug_hurt > 0 && --debug_hurt == 0) {
+        constexpr uint32_t hurt_timer = player_object + 0x108; // s16: counts down, blinks from 60 to 2
+        write16(rdram, hurt_timer, 60);
+        if (const Places* at = places(); at != nullptr && live()) {
+            as_player2(rdram, *at, p2.state, [&] { write16(rdram, hurt_timer, 60); });
+        }
+        log("and player 1 are hurt (test)");
+    }
     if (const Places* at = places(); at != nullptr && live() && read32(rdram, at->game_paused) == 0) {
         player1_stick = save_active(rdram, *at);
         player1_stick_kept = true;

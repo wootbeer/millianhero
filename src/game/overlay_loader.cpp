@@ -21,6 +21,7 @@
 #include "bmh_english_text.h"
 
 #include "bmh_recomp_hooks.h"
+#include "bmh_coop.h"
 #include "bmh_debug_log.h"
 #if defined(__ANDROID__)
 #include "bmh_android.h"
@@ -87,6 +88,7 @@ namespace {
 
 // Each retrace, after the game's update (if it was time for one) and before its drawing.
 extern "C" void bmh_retrace(uint8_t* rdram) {
+    bmh::coop::count_blinks(rdram, sent);
     if (MEM_W(0, updates_on) == 0 || MEM_W(0, first_pictures) != 0 ||
         MEM_W(0, update_divider) <= 1 || MEM_W(0, update_counter) == 1) {
         updated = true;

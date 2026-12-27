@@ -88,6 +88,8 @@
   tried on a device yet.
 
 ### Fixed
+- After a hit, Bomberman was gone for two seconds instead of flashing, as was the health bar's last block on
+  hot floors.
 - Co-op: player 1 also swung an arm when player 2 threw a bomb. Which bomb is held, kicks, ledges, slopes and the
   idle pose are now each player's own, and a bomb player 2 holds goes when they are knocked out.
 - Player 2 jumped back up into the sky several times when dropping into a stage that starts in the air.
