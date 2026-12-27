@@ -1,0 +1,29 @@
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+index 63def33..6619765 100644
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -1189,6 +1189,15 @@ namespace RT64 {
+         lrx += extAlignment.rightOffset;
+         lry += extAlignment.bottomOffset;
+ 
++        // Recomp: tall images are drawn in strips, and a game that scales them can start one a part of a pixel below the end
++        // of the last. With antialiasing the console draws every row a rectangle covers a part of, from the texture's first
++        // row on. Here a row is only drawn if its top is covered, which left that one empty: a line through the image.
++        const uint64_t stripWorkloadId = state->ext.workloadQueue->workloads[state->ext.workloadQueue->writeCursor].workloadId;
++        const bool sameColumn = (strip.workloadId == stripWorkloadId) && (strip.ulx == ulx) && (strip.lrx == lrx);
++        if (sameColumn && !usesFillMode && !usesCopyMode && otherMode.aaEn() && (uly > strip.lry) && ((uly & ~3) == ((strip.lry + 3) & ~3))) {
++            uly &= ~3;
++        }
++
+         // There's a very common error in many games where rectangles are incorrectly configured with one
+         // less pixel than what's required to fill out the screen because other rectangle methods under
+         // different modes require adding an extra coordinate. Since this behavior often breaks detection
+@@ -1312,7 +1321,7 @@ namespace RT64 {
+         // taken back once another rectangle continues where this one ends.
+         const uint32_t tileIndex = state->drawCall.tileIndex;
+         const uint32_t tileCount = state->drawCall.tileCount;
+-        const bool continuesStrip = (strip.workloadId == workload.workloadId) && (strip.ulx == ulx) && (strip.lrx == lrx) && (strip.lry == uly);
++        const bool continuesStrip = sameColumn && (((strip.lry + 3) & ~3) == ((uly + 3) & ~3));
+         for (uint32_t t = 0; continuesStrip && (t < strip.tileCount) && ((strip.tileIndex + t) < workload.drawData.callTiles.size()); t++) {
+             workload.drawData.callTiles[strip.tileIndex + t].rectMaxTexel.y = INT_MAX;
+         }

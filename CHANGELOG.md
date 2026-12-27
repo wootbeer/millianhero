@@ -88,6 +88,7 @@
   tried on a device yet.
 
 ### Fixed
+- A thin gray line ran through the area's picture on the stage select.
 - After a hit, Bomberman was gone for two seconds instead of flashing, as was the health bar's last block on
   hot floors.
 - Co-op: player 1 also swung an arm when player 2 threw a bomb. Which bomb is held, kicks, ledges, slopes and the
