@@ -3,6 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- Graphics tab: Texture Filtering (N64 or Smooth), 2D Art and Picture Scaling
+  (sharp or smooth menu images and picture), FXAA, Sharpen, Darker Corners,
+  Brightness, Contrast, Gamma and Saturation. They can be changed
+  while playing, and the defaults look as before.
+- Sound tab: Headphones, Echo, Deep Bass and Night Mode (quiet sounds louder,
+  loud ones quieter), all off by default.
 - Keep Player 2 in View (Co-op tab): Off, Player 2 Stops (at the picture's edge, until player 1 moves the
   camera) or Both Stop (player 1 can't leave player 2 behind either).
 - The European version, from its own ROM, with everything the USA version has:

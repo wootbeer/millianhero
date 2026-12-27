@@ -28,6 +28,10 @@ namespace bmh::config {
     // to the music playing (each frame, from the game's thread).
     void add_sound_volume_options(recomp::config::Config& sound);
     void update_sound_volumes(uint8_t* rdram, recomp_context* ctx);
+    // Headphones, Echo, Deep Bass and Night Mode (src/main/sound_effects.cpp),
+    // and applying them to stereo samples from -1 to 1.
+    void add_sound_effect_options(recomp::config::Config& sound);
+    void apply_sound_effects(float* samples, size_t frames, uint32_t rate);
     // Second Player (src/main/second_player.cpp), and what player 1 plays with then.
     bool get_second_player();
     enum class Player1Controls : uint32_t { Automatic, Keyboard, Controller };
@@ -85,7 +89,7 @@ namespace bmh::config {
     void update_frame_rate_once(const std::filesystem::path& config_dir);
     uint32_t get_screen_filter();
     uint32_t get_bloom();
-    // Hands Screen Filter and Bloom to RT64; once a frame.
+    // Hands these tabs' picture options to RT64; once a frame.
     void apply_frame_options();
     // Texture Packs (Graphics tab): loads the texture_packs folder's Rice
     // packs, or none. Call once at startup; the option calls it on changes.

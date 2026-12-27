@@ -1,0 +1,349 @@
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index ebcaeed..e91e203 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -4,6 +4,8 @@
+ 
+ #include "rt64_present_queue.h"
+ 
++#include "render/rt64_screen_filter.h"
++
+ #include <chrono>
+ #include <cstdio>
+ 
+@@ -117,7 +119,7 @@ namespace RT64 {
+             presentationMode = ext.sharedResources->enhancementConfig.presentation.mode;
+             removeBlackBorders = ext.sharedResources->enhancementConfig.presentation.removeBlackBorders;
+             refreshRate = ext.sharedResources->userConfig.refreshRate;
+-            filtering = ext.sharedResources->userConfig.filtering;
++            filtering = getPictureScaling();
+             viOriginalRate = ext.sharedResources->viOriginalRate;
+             targetRate = ext.sharedResources->targetRate;
+         }
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index 06ef39f..c49139d 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -2,6 +2,7 @@
+ // RT64
+ //
+ 
++#include "render/rt64_screen_filter.h"
+ #include "rt64_state.h"
+ 
+ #include <cassert>
+@@ -833,6 +834,7 @@ namespace RT64 {
+         const bool renderToRDRAM = extendedRenderToRAMSet ? (extended.renderToRAM != 0) : ext.emulatorConfig->framebuffer.renderToRAM;
+         const bool warningsEnabled = ext.userConfig->developerMode;
+         const bool linearFiltering = !ext.userConfig->threePointFiltering;
++        const bool smoothTextures = getSmoothTextures();
+         const size_t callTileCount = workload.drawData.callTiles.size();
+         for (size_t t = 0; t < callTileCount; t++) {
+             DrawCallTile &callTile = workload.drawData.callTiles[t];
+@@ -973,7 +975,7 @@ namespace RT64 {
+         }
+ 
+         // Fill out all the rendering data for the framebuffer pairs that will be uploaded.
+-        const UserConfiguration::Upscale2D upscale2D = ext.userConfig->upscale2D;
++        const UserConfiguration::Upscale2D upscale2D = getUpscale2D();
+         const bool scaleLOD = ext.enhancementConfig->textureLOD.scale;
+         const bool usesHDR = ext.shaderLibrary->usesHDR;
+         const std::vector<uint32_t> &faceIndices = workload.drawData.faceIndices;
+@@ -1028,10 +1030,11 @@ namespace RT64 {
+                     
+                     // Describe the shader.
+                     const bool forceLinearFiltering = (callDesc.extendedFlags.forceTrueBilerp == G_EX_BILERP_ALL) || ((callDesc.extendedFlags.forceTrueBilerp == G_EX_BILERP_ONLY) && (callDesc.otherMode.textFilt() == G_TF_BILERP));
++                    const bool smoothFiltering = smoothTextures && (callDesc.otherMode.textFilt() == G_TF_BILERP);
+                     const bool oneCycleHardwareBug = (callDesc.otherMode.cycleType() == G_CYC_1CYCLE);
+                     auto &flags = shaderDesc.flags;
+                     flags.rect = (proj.type == Projection::Type::Rectangle);
+-                    flags.linearFiltering = linearFiltering || forceLinearFiltering;
++                    flags.linearFiltering = linearFiltering || forceLinearFiltering || smoothFiltering;
+                     flags.usesTexture0 = callDesc.colorCombiner.usesTexture(callDesc.otherMode, 0, oneCycleHardwareBug);
+                     flags.usesTexture1 = callDesc.colorCombiner.usesTexture(callDesc.otherMode, 1, oneCycleHardwareBug);
+                     flags.blenderApproximation = static_cast<unsigned>(blenderEmuReqs.approximateEmulation);
+diff --git a/src/render/rt64_screen_filter.h b/src/render/rt64_screen_filter.h
+index 959328d..7902413 100644
+--- a/src/render/rt64_screen_filter.h
++++ b/src/render/rt64_screen_filter.h
+@@ -6,6 +6,8 @@
+ 
+ #include <cstdint>
+ 
++#include "common/rt64_user_configuration.h"
++
+ namespace RT64 {
+     // Post-process filters for the final picture, applied by the VI pass
+     // (shaders/VideoInterfacePS.hlsl). Safe to set from any thread.
+@@ -30,4 +32,30 @@ namespace RT64 {
+ 
+     void setBloom(Bloom bloom);
+     Bloom getBloom();
++
++    // Changes to the final picture, applied by the VI pass. These values leave
++    // it as it is. Safe to set from any thread.
++    struct PictureSettings {
++        bool fxaa = false;
++        float sharpen = 0.0f; // 0 to 1
++        float vignette = 0.0f; // how much darker the corners are, 0 to 1
++        float brightness = 1.0f; // a factor
++        float contrast = 1.0f; // a factor, around the middle
++        float gamma = 1.0f; // more is lighter
++        float saturation = 1.0f; // a factor, 0 for black and white
++    };
++
++    void setPictureSettings(const PictureSettings &settings);
++    PictureSettings getPictureSettings();
++
++    // UserConfiguration's Filtering for the final picture and Upscale2D, and
++    // whether filtered textures use four texels instead of the console's three.
++    // They apply from the next frame, without setting up the renderer again.
++    // Safe to set from any thread.
++    void setPictureScaling(UserConfiguration::Filtering filtering);
++    UserConfiguration::Filtering getPictureScaling();
++    void setUpscale2D(UserConfiguration::Upscale2D upscale2D);
++    UserConfiguration::Upscale2D getUpscale2D();
++    void setSmoothTextures(bool smooth);
++    bool getSmoothTextures();
+ };
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index 734a8b4..e177dd2 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <mutex>
+ #include <iterator>
+ 
+ #include "shared/rt64_bloom.h"
+@@ -38,6 +39,49 @@ namespace RT64 {
+         return Bloom(bloomSetting.load(std::memory_order_relaxed));
+     }
+ 
++    // Picture settings
++
++    static std::mutex pictureMutex;
++    static PictureSettings pictureSettings;
++
++    void setPictureSettings(const PictureSettings &settings) {
++        const std::scoped_lock lock(pictureMutex);
++        pictureSettings = settings;
++    }
++
++    PictureSettings getPictureSettings() {
++        const std::scoped_lock lock(pictureMutex);
++        return pictureSettings;
++    }
++
++    static std::atomic<UserConfiguration::Filtering> pictureScaling{ UserConfiguration::Filtering::AntiAliasedPixelScaling };
++    static std::atomic<UserConfiguration::Upscale2D> upscale2DSetting{ UserConfiguration::Upscale2D::ScaledOnly };
++    static std::atomic<bool> smoothTextures{ false };
++
++    void setPictureScaling(UserConfiguration::Filtering filtering) {
++        pictureScaling.store(filtering, std::memory_order_relaxed);
++    }
++
++    UserConfiguration::Filtering getPictureScaling() {
++        return pictureScaling.load(std::memory_order_relaxed);
++    }
++
++    void setUpscale2D(UserConfiguration::Upscale2D upscale2D) {
++        upscale2DSetting.store(upscale2D, std::memory_order_relaxed);
++    }
++
++    UserConfiguration::Upscale2D getUpscale2D() {
++        return upscale2DSetting.load(std::memory_order_relaxed);
++    }
++
++    void setSmoothTextures(bool smooth) {
++        smoothTextures.store(smooth, std::memory_order_relaxed);
++    }
++
++    bool getSmoothTextures() {
++        return smoothTextures.load(std::memory_order_relaxed);
++    }
++
+     // The first level's height: the N64's lines, whatever the resolution.
+     static const uint32_t BloomHeight = 240;
+ 
+@@ -245,6 +289,15 @@ namespace RT64 {
+         pushConstants.sourceResolution = { sourceWidth, sourceHeight };
+         pushConstants.bloomStrength = bloomStrength;
+ 
++        const PictureSettings picture = getPictureSettings();
++        pushConstants.fxaa = picture.fxaa ? 1 : 0;
++        pushConstants.sharpen = picture.sharpen;
++        pushConstants.vignette = picture.vignette;
++        pushConstants.brightness = picture.brightness;
++        pushConstants.contrast = picture.contrast;
++        pushConstants.exponent = 1.0f / std::max(picture.gamma, 0.1f);
++        pushConstants.saturation = picture.saturation;
++
+         p.commandList->setPipeline(shader->pipeline.get());
+         p.commandList->setGraphicsPipelineLayout(shader->pipelineLayout.get());
+         p.commandList->setGraphicsDescriptorSet(descriptorSet->get(), 0);
+diff --git a/src/shaders/VideoInterfacePS.hlsl b/src/shaders/VideoInterfacePS.hlsl
+index f658deb..4017495 100644
+--- a/src/shaders/VideoInterfacePS.hlsl
++++ b/src/shaders/VideoInterfacePS.hlsl
+@@ -28,12 +28,12 @@ float4 SampleInput(float2 uv) {
+ //
+ // Sourced from https://www.shadertoy.com/view/csX3RH
+ //
+-float4 PixelAntialiasing(float2 uv) {
++float2 PixelAntialiasing(float2 uv) {
+     float2 uvTexspace = uv * gConstants.videoResolution;
+     float2 seam = floor(uvTexspace + 0.5f);
+     uvTexspace = (uvTexspace - seam) / fwidth(uvTexspace) + seam;
+     uvTexspace = clamp(uvTexspace, seam - 0.5f, seam + 0.5f);
+-    return SampleInput(uvTexspace / gConstants.textureResolution);
++    return uvTexspace / gConstants.textureResolution;
+ }
+ 
+ 
+@@ -45,6 +45,48 @@ float3 SampleSource(float2 srcPos) {
+     return SampleInput((srcPos / gConstants.sourceResolution) * (gConstants.videoResolution / gConstants.textureResolution)).rgb;
+ }
+ 
++// FXAA (gConstants.fxaa), the compact form: finds an edge from the brightness
++// of the four diagonal neighbours, and where the contrast is high averages
++// along the edge (two taps near, two further). The wider average is kept
++// unless it leaves the neighbours' range of brightness (it crossed the edge).
++// Middle is what the picture shows here without it.
++float Luma(float3 c) { return dot(c, float3(0.299f, 0.587f, 0.114f)); }
++
++float3 ApplyFxaa(float2 inputUv, float3 middle) {
++    const float2 px = 1.0f / gConstants.textureResolution;
++    const float lm = Luma(middle);
++    const float nw = Luma(SampleInput(inputUv + float2(-px.x, -px.y)).rgb);
++    const float ne = Luma(SampleInput(inputUv + float2(px.x, -px.y)).rgb);
++    const float sw = Luma(SampleInput(inputUv + float2(-px.x, px.y)).rgb);
++    const float se = Luma(SampleInput(inputUv + float2(px.x, px.y)).rgb);
++    const float lo = min(lm, min(min(nw, ne), min(sw, se)));
++    const float hi = max(lm, max(max(nw, ne), max(sw, se)));
++    if ((hi - lo) < max(1.0f / 32.0f, hi / 8.0f)) {
++        return middle;
++    }
++
++    float2 dir = float2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
++    const float bias = max((nw + ne + sw + se) * (0.25f / 8.0f), 1.0f / 128.0f);
++    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + bias), -8.0f, 8.0f) * px;
++    const float3 close = 0.5f * (SampleInput(inputUv - dir / 6.0f).rgb + SampleInput(inputUv + dir / 6.0f).rgb);
++    const float3 wide = 0.5f * close + 0.25f * (SampleInput(inputUv - dir / 2.0f).rgb + SampleInput(inputUv + dir / 2.0f).rgb);
++    const float lw = Luma(wide);
++    return ((lw < lo) || (lw > hi)) ? close : wide;
++}
++
++float2 ToInputUv(float2 uv) {
++    return uv * (gConstants.videoResolution / gConstants.textureResolution);
++}
++
++// For the filters that read the picture once. CRT softens edges by itself.
++float3 SampleSourceSmoothed(float2 srcPos) {
++    float3 color = SampleSource(srcPos);
++    if (gConstants.fxaa != 0) {
++        color = ApplyFxaa(ToInputUv(srcPos / gConstants.sourceResolution), color);
++    }
++    return color;
++}
++
+ float3 ToLinear(float3 c) { return pow(max(c, 0.0f), 2.2f); }
+ float3 ToSrgb(float3 c) { return pow(max(c, 0.0f), 1.0f / 2.2f); }
+ 
+@@ -122,7 +164,7 @@ float3 FilterCrt(float2 srcPos, float2 screenPos) {
+ // Scanlines: dark gaps between the N64's lines, nothing else.
+ //
+ float3 FilterScanlines(float2 srcPos) {
+-    float3 color = ToLinear(SampleSource(srcPos));
++    float3 color = ToLinear(SampleSourceSmoothed(srcPos));
+     float dy = srcPos.y - (floor(srcPos.y) + 0.5f);
+     float beam = 0.5f + 0.5f * cos(6.2831853f * dy);
+     float shade = lerp(1.0f, lerp(0.35f, 1.15f, beam), LineVisibility(srcPos));
+@@ -142,7 +184,7 @@ float3 FilterLcd(float2 srcPos) {
+     float yfactor = (LcdBrightenScanlines + sin(angle.y)) / (LcdBrightenScanlines + 1.0f);
+     float3 xfactors = (LcdBrightenLcd + sin(angle.x + offsets)) / (LcdBrightenLcd + 1.0f);
+     float3 grid = lerp(1.0f, yfactor * xfactors, LineVisibility(srcPos));
+-    return SampleSource(srcPos) * grid;
++    return SampleSourceSmoothed(srcPos) * grid;
+ }
+ 
+ float4 ApplyScreenFilter(float2 uv, float2 screenPos) {
+@@ -168,10 +210,45 @@ float4 PictureColor(float2 uv, float2 screenPos) {
+     }
+ 
+ #ifdef PIXEL_ANTIALIASING
+-    return PixelAntialiasing(uv);
++    const float2 inputUv = PixelAntialiasing(uv);
+ #else
+-    return SampleInput((uv / gConstants.textureResolution) * gConstants.videoResolution);
++    const float2 inputUv = ToInputUv(uv);
+ #endif
++
++    float4 color = SampleInput(inputUv);
++    if (gConstants.fxaa != 0) {
++        color.rgb = ApplyFxaa(inputUv, color.rgb);
++    }
++
++    // Sharper, but never beyond what is next to it, so edges get no bright seams.
++    if (gConstants.sharpen > 0.0f) {
++        const float2 d = max(fwidth(ToInputUv(uv)), 1.0f / gConstants.textureResolution);
++        const float3 l = SampleInput(inputUv - float2(d.x, 0.0f)).rgb;
++        const float3 r = SampleInput(inputUv + float2(d.x, 0.0f)).rgb;
++        const float3 t = SampleInput(inputUv - float2(0.0f, d.y)).rgb;
++        const float3 b = SampleInput(inputUv + float2(0.0f, d.y)).rgb;
++        const float3 low = min(color.rgb, min(min(l, r), min(t, b)));
++        const float3 high = max(color.rgb, max(max(l, r), max(t, b)));
++        color.rgb = clamp(color.rgb + (color.rgb * 4.0f - l - r - t - b) * gConstants.sharpen, low, high);
++    }
++
++    return color;
++}
++
++// Gamma, brightness, contrast and saturation, then the darker corners.
++float3 ApplyLook(float3 c, float2 uv) {
++    if (any(float4(gConstants.brightness, gConstants.contrast, gConstants.exponent, gConstants.saturation) != 1.0f)) {
++        c = pow(saturate(c), gConstants.exponent) * gConstants.brightness;
++        c = (c - 0.5f) * gConstants.contrast + 0.5f;
++        c = saturate(lerp(Luma(c).xxx, c, gConstants.saturation));
++    }
++
++    if (gConstants.vignette > 0.0f) {
++        const float2 size = float2(gConstants.videoResolution.x / gConstants.videoResolution.y, 1.0f);
++        c *= 1.0f - gConstants.vignette * smoothstep(0.25f, 1.0f, length((uv - 0.5f) * size) / length(size * 0.5f));
++    }
++
++    return c;
+ }
+ 
+ // Bloom (gConstants.bloomStrength, RT64::Bloom): the blurred glowing parts
+@@ -191,5 +268,9 @@ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET
+         color.rgb = 1.0f - (1.0f - saturate(color.rgb)) * (1.0f - added);
+     }
+ 
++    if (all(uv >= 0.0f) && all(uv <= 1.0f)) {
++        color.rgb = ApplyLook(color.rgb, uv);
++    }
++
+     return color;
+ }
+\ No newline at end of file
+diff --git a/src/shared/rt64_video_interface.h b/src/shared/rt64_video_interface.h
+index 0bfba09..1f7092c 100644
+--- a/src/shared/rt64_video_interface.h
++++ b/src/shared/rt64_video_interface.h
+@@ -16,6 +16,13 @@ namespace interop {
+         uint screenFilter; // RT64::ScreenFilter (render/rt64_screen_filter.h)
+         float2 sourceResolution; // the frame buffer size in N64 pixels
+         float bloomStrength; // 0 for none (RT64::Bloom)
++        uint fxaa; // The rest are RT64::PictureSettings.
++        float sharpen;
++        float vignette;
++        float brightness;
++        float contrast;
++        float exponent; // 1 / gamma
++        float saturation;
+     };
+ #ifdef HLSL_CPU
+ };

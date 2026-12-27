@@ -1,10 +1,12 @@
-// Screen Filter, Bloom and Texture Packs on the Graphics tab. The filter and
-// bloom are handed to RT64 every frame (apply_frame_options, from update_gfx
+// Texture Filtering, 2D Art, Picture Scaling, FXAA, Sharpen, Screen Filter,
+// Bloom, Vignette, the picture's colors and Texture Packs on the Graphics tab.
+// All but the packs are handed to RT64 every frame (apply_frame_options, from update_gfx
 // in src/main/main.cpp).
 #include "bmh_config.h"
 #include "bmh_android.h"
 #include "bmh_texture_packs.h"
 
+#include <algorithm>
 #include <filesystem>
 
 #ifdef _WIN32
@@ -38,6 +40,42 @@ namespace {
         {2, "High", "High"},
     };
 
+    const std::string texture_filtering_id = "texture_filtering";
+    const std::vector<recomp::config::ConfigOptionEnumOption> texture_filtering_options = {
+        {0, "N64", "N64"},
+        {1, "Smooth", "Smooth"},
+    };
+
+    const std::string art_2d_id = "art_2d"; // RT64::UserConfiguration::Upscale2D
+    const std::vector<recomp::config::ConfigOptionEnumOption> art_2d_options = {
+        {0, "Pixels", "Pixels"},
+        {1, "Mixed", "Mixed"},
+        {2, "Smooth", "Smooth"},
+    };
+
+    const std::string picture_scaling_id = "picture_scaling"; // RT64::UserConfiguration::Filtering
+    const std::vector<recomp::config::ConfigOptionEnumOption> picture_scaling_options = {
+        {0, "Sharp", "Sharp"},
+        {1, "Smooth", "Smooth"},
+        {2, "Mixed", "Mixed"},
+    };
+
+    const std::string fxaa_id = "fxaa";
+    const std::string sharpen_id = "sharpen";
+    const std::string vignette_id = "vignette";
+    const std::string brightness_id = "brightness";
+    const std::string contrast_id = "contrast";
+    const std::string gamma_id = "gamma";
+    const std::string saturation_id = "saturation";
+
+    uint32_t enum_value(const std::string& id) {
+        return std::get<uint32_t>(recompui::config::get_graphics_config().get_option_value(id));
+    }
+
+    float percent_value(const std::string& id) {
+        return (float)(std::get<double>(recompui::config::get_graphics_config().get_option_value(id)) / 100.0);
+    }
+
     const std::string texture_packs_id = "texture_packs";
 
     std::filesystem::path texture_packs_path() {
@@ -63,8 +101,32 @@ namespace {
 void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     graphics_options_added = true;
     bmh::config::add_frame_generation_options(graphics);
+    graphics.add_enum_option(texture_filtering_id, "Texture Filtering",
+        "How textures look up close. <recomp-color primary>N64</recomp-color> blends them as the console does, "
+        "<recomp-color primary>Smooth</recomp-color> more evenly.",
+        texture_filtering_options, 0);
+    graphics.add_enum_option(art_2d_id, "2D Art",
+        "How menu and HUD images look above the original resolution. <recomp-color primary>Pixels</recomp-color> keeps "
+        "their pixels, <recomp-color primary>Smooth</recomp-color> blends them, and <recomp-color primary>Mixed</recomp-color> "
+        "blends only the ones the game stretches.",
+        art_2d_options, 1);
+    graphics.add_enum_option(picture_scaling_id, "Picture Scaling",
+        "How the finished picture is fitted to the window. It shows most at a low resolution. "
+        "<recomp-color primary>Sharp</recomp-color> has hard pixels of uneven size, <recomp-color primary>Smooth</recomp-color> "
+        "is soft, and <recomp-color primary>Mixed</recomp-color> has pixels of even size.",
+        picture_scaling_options, 2);
+    graphics.add_bool_option(fxaa_id, "FXAA",
+        "Smooths jagged edges in the finished picture. It costs less than MSAA, but softens the picture a little. "
+        "The CRT screen filter doesn't use it.");
+    graphics.add_enum_option(sharpen_id, "Sharpen",
+        "Makes fine detail stand out more. Only without a screen filter.", bloom_options, 0);
     graphics.add_enum_option(screen_filter_id, "Screen Filter", "", screen_filter_options, 0);
     graphics.add_enum_option(bloom_id, "Bloom", "", bloom_options, 0);
+    graphics.add_enum_option(vignette_id, "Darker Corners", "Darkens the picture toward its corners.", bloom_options, 0);
+    graphics.add_number_option(brightness_id, "Brightness", "How bright the picture is.", 50, 150, 1, 0, true, 100);
+    graphics.add_number_option(contrast_id, "Contrast", "How far apart dark and light are.", 50, 150, 1, 0, true, 100);
+    graphics.add_number_option(gamma_id, "Gamma", "Higher makes dark places lighter without changing black or white.", 50, 200, 1, 0, true, 100);
+    graphics.add_number_option(saturation_id, "Saturation", "How strong the colors are. 0% is black and white.", 0, 200, 1, 0, true, 100);
     graphics.add_bool_option(
         texture_packs_id,
         "Texture Packs",
@@ -131,4 +193,21 @@ uint32_t bmh::config::get_bloom() {
 void bmh::config::apply_frame_options() {
     RT64::setScreenFilter(static_cast<RT64::ScreenFilter>(get_screen_filter()));
     RT64::setBloom(static_cast<RT64::Bloom>(get_bloom()));
+    if (!graphics_options_added) {
+        return;
+    }
+    static constexpr float sharpen[3] = { 0.0f, 0.2f, 0.45f };
+    static constexpr float vignette[3] = { 0.0f, 0.3f, 0.6f };
+    RT64::PictureSettings picture;
+    picture.fxaa = std::get<bool>(recompui::config::get_graphics_config().get_option_value(fxaa_id));
+    picture.sharpen = sharpen[std::min(enum_value(sharpen_id), 2u)];
+    picture.vignette = vignette[std::min(enum_value(vignette_id), 2u)];
+    picture.brightness = percent_value(brightness_id);
+    picture.contrast = percent_value(contrast_id);
+    picture.gamma = percent_value(gamma_id);
+    picture.saturation = percent_value(saturation_id);
+    RT64::setPictureSettings(picture);
+    RT64::setSmoothTextures(enum_value(texture_filtering_id) == 1);
+    RT64::setUpscale2D(static_cast<RT64::UserConfiguration::Upscale2D>(std::min(enum_value(art_2d_id), 2u)));
+    RT64::setPictureScaling(static_cast<RT64::UserConfiguration::Filtering>(std::min(enum_value(picture_scaling_id), 2u)));
 }

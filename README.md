@@ -24,6 +24,9 @@ The Windows and Android builds need more testing on real devices. See
 - Controller, fully remappable, and keyboard.
 - Texture packs: RT64 packs and Rice packs made for emulators.
 - CRT, Scanlines and LCD screen filters, and bloom.
+- FXAA, sharpening, smooth textures, darker corners, and brightness, contrast,
+  gamma and saturation.
+- Headphones, echo, deep bass and night mode for the sound.
 - Cheats and Hacks tabs: the game's unlocks, and GameShark codes for every
   version.
 - Co-op: a second Bomberman, on two controllers or a keyboard and one, with shared or separate

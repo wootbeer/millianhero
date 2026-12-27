@@ -475,10 +475,14 @@ static void queue_samples(int16_t* audio_data, size_t sample_count) {
     // word-swapped, so the two 16-bit halves read back right-then-left.
     static std::vector<float> buffer;
     buffer.resize(sample_count);
-    float scale = static_cast<float>(recompui::config::sound::get_main_volume() / 100.0) / 32768.0f;
     for (size_t i = 0; i + 1 < sample_count; i += 2) {
-        buffer[i + 0] = audio_data[i + 1] * scale;
-        buffer[i + 1] = audio_data[i + 0] * scale;
+        buffer[i + 0] = audio_data[i + 1] / 32768.0f;
+        buffer[i + 1] = audio_data[i + 0] / 32768.0f;
+    }
+    bmh::config::apply_sound_effects(buffer.data(), sample_count / audio_channels, game_frequency);
+    const float volume = static_cast<float>(recompui::config::sound::get_main_volume() / 100.0);
+    for (float& sample : buffer) {
+        sample *= volume;
     }
 
     std::lock_guard<std::mutex> lock(audio_mutex);
@@ -910,6 +914,7 @@ int main(int argc, char** argv) {
 #endif
     recompui::config::create_sound_tab();
     bmh::config::add_sound_volume_options(recompui::config::get_sound_config());
+    bmh::config::add_sound_effect_options(recompui::config::get_sound_config());
     bmh::config::add_coop_tab();
     bmh::cheats::add_tabs();
     recompui::config::create_mods_tab();
