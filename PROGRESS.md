@@ -30,6 +30,11 @@ and leave the game's own behaviour, look and balance alone.
   (lib-patches/rt64/0030), not the HUD ratio's. Seen: maps 5, 15, 60, 87, 88,
   129 and 185, the last in both versions, and 87 at 32:9; a few pictures show
   a faint join where they repeat.
+  Levels are grids of blocks 960 units wide, of which the game drew a box
+  around the camera's target, often one block to each side. All within the
+  level's far plane are drawn now (src/game/terrain.cpp), and every object the
+  game has made, with its shadow (hooks in bmh.*.toml). Of 64 blocks the most
+  seen is 57 (map 69), of 256 models 44, of about 508 matrices 162.
   The frame's display list peaks at about 30 of its 64 KB with the waves.
 - **Music and sound effect volumes** on the Sound tab
   (src/main/sound_volumes.cpp), each player's own in netplay: the audio

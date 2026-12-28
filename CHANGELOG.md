@@ -94,6 +94,9 @@
   tried on a device yet.
 
 ### Fixed
+- Walls and ground missing at the sides in widescreen: the game drew only the
+  parts of a level nearest the camera, enough for a 4:3 TV. Objects and their
+  shadows went missing the same way.
 - The settings stuttered while moving over or scrolling a long tab, such as Graphics or Hacks.
 - A thin gray line ran through the area's picture on the stage select.
 - After a hit, Bomberman was gone for two seconds instead of flashing, as was the health bar's last block on

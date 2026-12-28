@@ -239,6 +239,32 @@ func = "jp_func_80024544"
 before_vram = 0x8002472C
 text = "bmh_coop_player2_damage(rdram, ctx); // bmh: co-op"
 
+# The terrain in widescreen (src/game/terrain.cpp): instead of the function
+# that picks which of the level's blocks to draw.
+[[patches.hook]]
+func = "jp_func_800661BC"
+before_vram = 0x800661BC
+text = "if (bmh_terrain_pick(rdram, ctx)) { return; } // bmh: terrain"
+
+# Objects are only drawn in a box around the point the camera looks at (each
+# level's own), and their shadows in a smaller one: too narrow in widescreen.
+# Both flags are only for drawing, and only objects near enough to exist have
+# them, so both are left out.
+[[patches.hook]]
+func = "jp_func_8001C264"
+before_vram = 0x8001C2D0
+text = "ctx->r12 &= ~2; // bmh: objects in widescreen"
+
+[[patches.hook]]
+func = "jp_func_8001C3B8"
+before_vram = 0x8001C414
+text = "ctx->r12 &= ~2; // bmh: objects in widescreen"
+
+[[patches.hook]]
+func = "jp_func_8006E8AC"
+before_vram = 0x8006E9B0
+text = "ctx->r24 &= ~4; // bmh: shadows in widescreen"
+
 # The sky in widescreen (src/game/sky.cpp): at the start of both draw functions.
 [[patches.hook]]
 func = "jp_func_8006C508"

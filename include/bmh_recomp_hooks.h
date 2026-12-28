@@ -102,6 +102,8 @@ void bmh_coop_player1_collided(uint8_t* rdram, void* ctx);
 void bmh_coop_player2_damage(uint8_t* rdram, void* ctx);
 // The sky in widescreen (src/game/sky.cpp).
 int bmh_sky_draw(uint8_t* rdram, void* ctx, int wave);
+// Which of the level's blocks to draw (src/game/terrain.cpp).
+int bmh_terrain_pick(uint8_t* rdram, void* ctx);
 // The HUD (src/game/hud.cpp): around its draw, and each element by its x.
 void bmh_hud_begin(uint8_t* rdram, void* ctx);
 void bmh_hud_end(uint8_t* rdram, void* ctx);
