@@ -24,7 +24,7 @@ The Windows and Android builds need more testing on real devices. See
 - Controller, fully remappable, and keyboard.
 - Texture packs: RT64 packs and Rice packs made for emulators.
 - CRT, Scanlines and LCD screen filters, and bloom.
-- FXAA, sharpening, smooth textures, darker corners, and brightness, contrast,
+- FXAA, sharpening, smooth textures, vignette, and brightness, contrast,
   gamma and saturation.
 - Headphones, echo, deep bass and night mode for the sound.
 - Cheats and Hacks tabs: the game's unlocks, and GameShark codes for every

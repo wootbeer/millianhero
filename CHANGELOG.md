@@ -4,7 +4,7 @@
 
 ### Added
 - Graphics tab: Texture Filtering (N64 or Smooth), 2D Art and Picture Scaling
-  (sharp or smooth menu images and picture), FXAA, Sharpen, Darker Corners,
+  (sharp or smooth menu images and picture), FXAA, Sharpen, Vignette,
   Brightness, Contrast, Gamma and Saturation. They can be changed
   while playing, and the defaults look as before.
 - Sound tab: Headphones, Echo, Deep Bass and Night Mode (quiet sounds louder,

@@ -110,17 +110,20 @@ namespace {
         }
     };
 
-    // Deep Bass: what's under 90 Hz is louder.
+    // Deep Bass: what's under 90 Hz is a little louder, but not the rumble
+    // under 30 Hz, which is more felt than heard and too much on a subwoofer.
     struct Bass {
-        float once[2]{}, twice[2]{};
+        float once[2]{}, twice[2]{}, rumble[2]{};
 
         void run(float* s, size_t frames, float rate, float more) {
             const float step = 1.0f - std::exp(-2.0f * pi * 90.0f / rate);
+            const float rumble_step = 1.0f - std::exp(-2.0f * pi * 30.0f / rate);
             for (size_t i = 0; i < frames; i++, s += 2) {
                 for (int c = 0; c < 2; c++) {
                     once[c] += (s[c] - once[c]) * step + tiny;
                     twice[c] += (once[c] - twice[c]) * step;
-                    s[c] += twice[c] * more;
+                    rumble[c] += (twice[c] - rumble[c]) * rumble_step;
+                    s[c] += (twice[c] - rumble[c]) * more;
                 }
             }
         }
@@ -208,7 +211,7 @@ void bmh::config::apply_sound_effects(float* samples, size_t frames, uint32_t ra
         return;
     }
     static constexpr float echo_loud[3] = { 0, 0.10f, 0.20f };
-    static constexpr float bass_more[3] = { 0, 0.8f, 1.8f };
+    static constexpr float bass_more[3] = { 0, 0.35f, 0.7f };
     const bool headphones = on(headphones_id), night = on(night_id);
     const uint32_t echo = strength(echo_id), bass = strength(bass_id);
 

@@ -1,0 +1,101 @@
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index e177dd2..a0cec29 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -238,23 +238,10 @@ namespace RT64 {
+ 
+     void VIRenderer::render(const RenderParams &p) {
+ 
+-        const ShaderRecord *shader = nullptr;
+-        const RenderSampler *sampler = nullptr;
+-        switch (p.filtering) {
+-        case UserConfiguration::Filtering::Nearest:
+-            shader = &p.shaderLibrary->videoInterfaceNearest;
+-            sampler = p.shaderLibrary->samplerLibrary.nearest.borderBorder.get();
+-            break;
+-        case UserConfiguration::Filtering::AntiAliasedPixelScaling:
+-            shader = &p.shaderLibrary->videoInterfacePixel;
+-            sampler = p.shaderLibrary->samplerLibrary.linear.borderBorder.get();
+-            break;
+-        case UserConfiguration::Filtering::Linear:
+-        default:
+-            shader = &p.shaderLibrary->videoInterfaceLinear;
+-            sampler = p.shaderLibrary->samplerLibrary.linear.borderBorder.get();
+-            break;
+-        }
++        // Recomp: every way of scaling uses the same pipeline and sampler, and the shader picks where to read the picture.
++        // Nearest had its own pipeline, and was reported to brighten the whole picture on Windows.
++        const ShaderRecord *shader = &p.shaderLibrary->videoInterfacePixel;
++        const RenderSampler *sampler = p.shaderLibrary->samplerLibrary.linear.borderBorder.get();
+ 
+         if ((descriptorSet == nullptr) || (descriptorSetSampler != sampler)) {
+             descriptorSet = std::make_unique<VideoInterfaceDescriptorSet>(sampler, p.shaderLibrary->samplerLibrary.linear.clampClamp.get(), p.device);
+@@ -297,6 +284,7 @@ namespace RT64 {
+         pushConstants.contrast = picture.contrast;
+         pushConstants.exponent = 1.0f / std::max(picture.gamma, 0.1f);
+         pushConstants.saturation = picture.saturation;
++        pushConstants.scaling = uint32_t(p.filtering);
+ 
+         p.commandList->setPipeline(shader->pipeline.get());
+         p.commandList->setGraphicsPipelineLayout(shader->pipelineLayout.get());
+diff --git a/src/shaders/VideoInterfacePS.hlsl b/src/shaders/VideoInterfacePS.hlsl
+index 4017495..83f9eab 100644
+--- a/src/shaders/VideoInterfacePS.hlsl
++++ b/src/shaders/VideoInterfacePS.hlsl
+@@ -28,8 +28,23 @@ float4 SampleInput(float2 uv) {
+ //
+ // Sourced from https://www.shadertoy.com/view/csX3RH
+ //
++#define SCALING_NEAREST 0 // UserConfiguration::Filtering
++#define SCALING_LINEAR 1
++
++// Whether the picture is read one whole pixel at a time (set in PSMain). Not
++// if it has more pixels than the window: that would leave some of them out.
++static bool gWholePixels = false;
++
+ float2 PixelAntialiasing(float2 uv) {
+     float2 uvTexspace = uv * gConstants.videoResolution;
++    if (gConstants.scaling == SCALING_LINEAR) {
++        return uvTexspace / gConstants.textureResolution;
++    }
++
++    if (gWholePixels) {
++        return (floor(uvTexspace) + 0.5f) / gConstants.textureResolution;
++    }
++
+     float2 seam = floor(uvTexspace + 0.5f);
+     uvTexspace = (uvTexspace - seam) / fwidth(uvTexspace) + seam;
+     uvTexspace = clamp(uvTexspace, seam - 0.5f, seam + 0.5f);
+@@ -42,7 +57,11 @@ float2 PixelAntialiasing(float2 uv) {
+ // resolution scale, while the picture itself is still read at full resolution.
+ 
+ float3 SampleSource(float2 srcPos) {
+-    return SampleInput((srcPos / gConstants.sourceResolution) * (gConstants.videoResolution / gConstants.textureResolution)).rgb;
++    float2 position = (srcPos / gConstants.sourceResolution) * gConstants.videoResolution;
++    if (gWholePixels) {
++        position = floor(position) + 0.5f;
++    }
++    return SampleInput(position / gConstants.textureResolution).rgb;
+ }
+ 
+ // FXAA (gConstants.fxaa), the compact form: finds an edge from the brightness
+@@ -260,6 +279,7 @@ static const float BloomInside = 0.8f;
+ static const float BloomMax = 0.6f;
+ 
+ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    gWholePixels = (gConstants.scaling == SCALING_NEAREST) && all(fwidth(uv * gConstants.videoResolution) <= 1.001f);
+     float4 color = PictureColor(uv, pos.xy);
+     if ((gConstants.bloomStrength > 0.0f) && all(uv >= 0.0f) && all(uv <= 1.0f)) {
+         float3 glow = (gBloomSmall.SampleLevel(gBloomSampler, uv, 0).rgb + gBloomLarge.SampleLevel(gBloomSampler, uv, 0).rgb) * 0.5f;
+diff --git a/src/shared/rt64_video_interface.h b/src/shared/rt64_video_interface.h
+index 1f7092c..f35afeb 100644
+--- a/src/shared/rt64_video_interface.h
++++ b/src/shared/rt64_video_interface.h
+@@ -23,6 +23,7 @@ namespace interop {
+         float contrast;
+         float exponent; // 1 / gamma
+         float saturation;
++        uint scaling; // UserConfiguration::Filtering
+     };
+ #ifdef HLSL_CPU
+ };

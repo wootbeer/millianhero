@@ -122,7 +122,7 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         "Makes fine detail stand out more. Only without a screen filter.", bloom_options, 0);
     graphics.add_enum_option(screen_filter_id, "Screen Filter", "", screen_filter_options, 0);
     graphics.add_enum_option(bloom_id, "Bloom", "", bloom_options, 0);
-    graphics.add_enum_option(vignette_id, "Darker Corners", "Darkens the picture toward its corners.", bloom_options, 0);
+    graphics.add_enum_option(vignette_id, "Vignette", "Darkens the picture toward its corners.", bloom_options, 0);
     graphics.add_number_option(brightness_id, "Brightness", "How bright the picture is.", 50, 150, 1, 0, true, 100);
     graphics.add_number_option(contrast_id, "Contrast", "How far apart dark and light are.", 50, 150, 1, 0, true, 100);
     graphics.add_number_option(gamma_id, "Gamma", "Higher makes dark places lighter without changing black or white.", 50, 200, 1, 0, true, 100);
