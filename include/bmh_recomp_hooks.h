@@ -108,6 +108,7 @@ int bmh_terrain_pick(uint8_t* rdram, void* ctx);
 void bmh_hud_begin(uint8_t* rdram, void* ctx);
 void bmh_hud_end(uint8_t* rdram, void* ctx);
 void bmh_hud_element(uint8_t* rdram, void* ctx, int x);
+void bmh_hud_number(uint8_t* rdram, void* ctx, int x);
 // The game cleared every model slot (a stage loads).
 void bmh_coop_slots_cleared(uint8_t* rdram, void* ctx);
 

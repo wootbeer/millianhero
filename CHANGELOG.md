@@ -94,6 +94,14 @@
   tried on a device yet.
 
 ### Fixed
+- Conveyor belts, rivers, waterfalls and other moving textures are as smooth as
+  the rest above the original frame rate. They moved only 30 times a second.
+- Bomberman no longer flashes gray for a frame when he turns around, above the
+  original frame rate.
+- At the end of a stage the score's last digit no longer slides off to the
+  right on wide screens.
+- The settings are in a more useful order, most used first and like ones
+  together. Lossless Scaling is at the bottom of the Graphics tab.
 - Walls and ground missing at the sides in widescreen: the game drew only the
   parts of a level nearest the camera, enough for a 4:3 TV. Objects and their
   shadows went missing the same way.

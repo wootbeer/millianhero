@@ -296,7 +296,7 @@ text = "bmh_hud_element(rdram, ctx, (int)ctx->r5); // bmh: HUD"
 [[patches.hook]]
 func = "jp_func_8006F744"
 before_vram = 0x8006F748
-text = "bmh_hud_element(rdram, ctx, (int)ctx->r6); // bmh: HUD"
+text = "bmh_hud_number(rdram, ctx, (int)ctx->r6); // bmh: HUD"
 
 # Co-op: player 2's bombs are updated with player 2 in the player's place
 # (src/game/coop.cpp).

@@ -11,6 +11,12 @@ namespace {
 }
 
 void bmh::cheats::add_tabs() {
+    // The Cheats tab shows them as they are in the list.
+    recompui::config::set_option_order(hacks_id, {
+        "infinite_health", "infinite_lives", "bomb_power", "fire_power", "extra_gems", "score",
+        "moon_jump", "high_jump", "levitate", "slower_gameplay",
+        "debug_mode", "debug_display", "sound_display", "test_map",
+    });
     recompui::config::create_config_tab("Cheats", cheats_id, false);
     recompui::config::create_config_tab("Hacks", hacks_id, false);
     const std::vector<Cheat>& all = list();

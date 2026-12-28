@@ -1,0 +1,79 @@
+diff --git a/recompui/include/recompui/config.h b/recompui/include/recompui/config.h
+index 335e7cf..2517283 100644
+--- a/recompui/include/recompui/config.h
++++ b/recompui/include/recompui/config.h
+@@ -160,6 +160,12 @@ namespace recompui {
+         };
+         const std::vector<ControlsTabOption> &get_controls_tab_options();
+ 
++        // The order a config tab shows its options in, by their ids, whatever order they were added in.
++        // Any that aren't listed come last.
++        void set_option_order(const std::string &config_id, std::vector<std::string> option_ids);
++        // The tab's options as indices into the schema, in the order to show them.
++        std::vector<size_t> get_option_order(const recomp::config::Config &config);
++
+         // A button shown under an option (by its id) on its options page;
+         // `callback` runs when it's pressed (on the UI thread).
+         void add_option_button(const std::string &option_id, const std::string &label, std::function<void()> callback);
+diff --git a/recompui/src/config/ui_config.cpp b/recompui/src/config/ui_config.cpp
+index fcaefb8..40f830a 100644
+--- a/recompui/src/config/ui_config.cpp
++++ b/recompui/src/config/ui_config.cpp
+@@ -41,6 +41,36 @@ namespace recompui {
+         return controls_tab_options;
+     }
+ 
++    static std::unordered_map<std::string, std::vector<std::string>> option_orders;
++
++    void config::set_option_order(const std::string &config_id, std::vector<std::string> option_ids) {
++        option_orders[config_id] = std::move(option_ids);
++    }
++
++    std::vector<size_t> config::get_option_order(const recomp::config::Config &config) {
++        const recomp::config::ConfigSchema &schema = config.get_config_schema();
++        std::vector<size_t> order;
++        std::vector<bool> listed(schema.options.size(), false);
++        auto order_it = option_orders.find(config.id);
++        if (order_it != option_orders.end()) {
++            for (const std::string &option_id : order_it->second) {
++                auto it = schema.options_by_id.find(option_id);
++                if (it != schema.options_by_id.end() && !listed[it->second]) {
++                    listed[it->second] = true;
++                    order.push_back(it->second);
++                }
++            }
++        }
++
++        for (size_t i = 0; i < schema.options.size(); i++) {
++            if (!listed[i]) {
++                order.push_back(i);
++            }
++        }
++
++        return order;
++    }
++
+     static std::unordered_map<std::string, config::OptionButton> option_buttons;
+ 
+     void config::add_option_button(const std::string &option_id, const std::string &label, std::function<void()> callback) {
+diff --git a/recompui/src/config/ui_config_page_options_menu.cpp b/recompui/src/config/ui_config_page_options_menu.cpp
+index fdf075e..6f66b96 100644
+--- a/recompui/src/config/ui_config_page_options_menu.cpp
++++ b/recompui/src/config/ui_config_page_options_menu.cpp
+@@ -207,7 +207,15 @@ void ConfigPageOptionsMenu::render_config_options() {
+             this->on_set_option_value(option_id, value);
+         };
+         auto schema = config->get_config_schema();
+-        for (size_t i = 0; i < schema.options.size(); i++) {
++        std::vector<size_t> order;
++        if (is_internal) {
++            order = recompui::config::get_option_order(*config);
++        } else {
++            for (size_t i = 0; i < schema.options.size(); i++) {
++                order.push_back(i);
++            }
++        }
++        for (size_t i : order) {
+             auto &config_option = schema.options[i];
+             // Shown on the Controls tab instead (config::show_option_on_controls_tab).
+             bool on_controls_tab = false;

@@ -39,6 +39,11 @@ void bmh::config::add_general_options(recomp::config::Config& general) {
     // Shown on the Controls tab, above the mappings, instead
     // (lib-patches/RecompFrontend/0002).
     recompui::config::show_option_on_controls_tab(recompui::config::general::id, recompui::config::general::options::joystick_deadzone);
+
+    recompui::config::set_option_order(recompui::config::general::id, {
+        rumble_pak_id, recompui::config::general::options::rumble_strength,
+        recompui::config::general::options::background_input_mode, english_text_id,
+    });
 }
 
 bool bmh::config::get_rumble_pak() {

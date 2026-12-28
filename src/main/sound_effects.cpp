@@ -203,6 +203,10 @@ void bmh::config::add_sound_effect_options(recomp::config::Config& sound) {
     sound.add_bool_option(night_id, "Night Mode",
         "Makes quiet sounds louder and loud ones quieter, to play at a low volume.");
     options_added = true;
+    recompui::config::set_option_order(recompui::config::sound::id, {
+        recompui::config::sound::options::main_volume, "music_volume", "sound_effects_volume",
+        headphones_id, night_id, bass_id, echo_id,
+    });
 }
 
 // samples: left and right in turn, 1.0 the loudest. From the audio thread.

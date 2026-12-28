@@ -1,0 +1,414 @@
+diff --git a/include/rt64_extended_gbi.h b/include/rt64_extended_gbi.h
+index b572ad9..a4fadc2 100644
+--- a/include/rt64_extended_gbi.h
++++ b/include/rt64_extended_gbi.h
+@@ -82,7 +82,9 @@
+ #define G_EX_SETRECTASPECT_V1           0x000033
+ // Recomp: rectangles interpolated by how far they moved since the frame before.
+ #define G_EX_SETRECTMOTION_V1           0x000034
+-#define G_EX_MAX                        0x000035
++// Recomp: textures that are drawn anew each time they move, interpolated by how far.
++#define G_EX_SETTEXTUREMOTION_V1        0x000035
++#define G_EX_MAX                        0x000036
+ 
+ #define G_EX_ORIGIN_NONE            0x800
+ #define G_EX_ORIGIN_LEFT            0x0
+@@ -352,6 +354,20 @@ typedef union {
+         PARAM(x, 16, 16) | PARAM(y, 16, 0) \
+     )
+ 
++// Recomp: the 4-bit texture at tex with its palette at pal is one of a series that shows a texture moving, and other
++// (with otherPal) is the one before it. From and to are where the previous frame and this one are in the series, in
++// 1/256 of the way from one texture to the next, as seen from tex: -256 and 0 if it has just changed from the other.
++// Without effect if the textures aren't the same picture moved. All are physical addresses.
++#define gEXSetTextureMotion(cmd, tex, other, pal, otherPal, from, to) \
++    G_EX_COMMAND3(cmd, \
++        PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_SETTEXTUREMOTION_V1, 24, 0), \
++        tex, \
++        other, \
++        pal, \
++        otherPal, \
++        PARAM(from, 16, 16) | PARAM(to, 16, 0) \
++    )
++
+ #define gEXForceUpscale2D(cmd, force) \
+     G_EX_COMMAND1(cmd, \
+         PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_FORCEUPSCALE2D_V1, 24, 0), \
+diff --git a/src/gbi/rt64_gbi_extended.cpp b/src/gbi/rt64_gbi_extended.cpp
+index ed53999..43b8ed2 100644
+--- a/src/gbi/rt64_gbi_extended.cpp
++++ b/src/gbi/rt64_gbi_extended.cpp
+@@ -330,6 +330,19 @@ namespace RT64 {
+             state->rdp->setRectMotion(int16_t((*dl)->w1 >> 16), int16_t((*dl)->w1 & 0xFFFF));
+         }
+ 
++        void setTextureMotionV1(State *state, DisplayList **dl) {
++            RDP::TextureMotion motion;
++            motion.address = (*dl)->w1;
++            *dl = *dl + 1;
++            motion.otherAddress = (*dl)->w0;
++            motion.palette = (*dl)->w1;
++            *dl = *dl + 1;
++            motion.otherPalette = (*dl)->w0;
++            motion.from = int16_t((*dl)->w1 >> 16) / 256.0f;
++            motion.to = int16_t((*dl)->w1 & 0xFFFF) / 256.0f;
++            state->rdp->setTextureMotion(motion);
++        }
++
+         void setRectAspectV1(State *state, DisplayList **dl) {
+             const uint8_t aspect = (*dl)->p1(0, 2);
+             state->rdp->setRectAspect(aspect);
+@@ -444,6 +457,7 @@ namespace RT64 {
+             Map[G_EX_SETTEXCOORDWRAPPOINT_V1] = &setTexcoordWrapPointV1;
+             Map[G_EX_SETRECTASPECT_V1] = &setRectAspectV1;
+             Map[G_EX_SETRECTMOTION_V1] = &setRectMotionV1;
++            Map[G_EX_SETTEXTUREMOTION_V1] = &setTextureMotionV1;
+             MapInitialized = true;
+         }
+     }
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+index 75962b5..0523968 100644
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -155,6 +155,8 @@ namespace RT64 {
+         uint8_t reinterpretFmt;
+         bool rawTMEM;
+         bool valid;
++        interop::float2 motionFrom; // Recomp: how far the tile is from its place in the previous frame and in this one.
++        interop::float2 motionTo;
+ 
+         bool validTexcoords() const {
+             return (minTexcoord.x <= maxTexcoord.x) && (minTexcoord.y <= maxTexcoord.y);
+diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
+index 4c7d78a..db39f53 100644
+--- a/src/hle/rt64_game_frame.cpp
++++ b/src/hle/rt64_game_frame.cpp
+@@ -271,6 +271,9 @@ namespace RT64 {
+         workloadsModified.clear();
+ 
+         for (uint32_t w = 0; w < workloads.size(); w++) {
++            // Recomp: gEXSetTextureMotion.
++            tileInterpolationUsed = tileInterpolationUsed || workloadQueue.workloads[workloads[w]].drawData.textureMotionUsed;
++
+             if (w >= prevFrame.workloads.size()) {
+                 continue;
+             }
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+index 6619765..14cda78 100644
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -4,10 +4,13 @@
+ 
+ #include "rt64_rdp.h"
+ 
++#include <algorithm>
+ #include <cassert>
+ 
+ #include "../include/rt64_extended_gbi.h"
+ 
++#include "xxHash/xxh3.h"
++
+ #include "common/rt64_math.h"
+ #include "gbi/rt64_f3d.h"
+ 
+@@ -636,6 +639,7 @@ namespace RT64 {
+ 
+         // Perform the first step of the deferred operation.
+         loadTileOperation(t, texture, true);
++        loadTextureMotion(t, false);
+ 
+         // Store the operation.
+         LoadOperation operation;
+@@ -764,6 +768,7 @@ namespace RT64 {
+ 
+         // Perform the first step of the deferred operation.
+         loadBlockOperation(t, texture, true);
++        loadTextureMotion(t, dxt == 0);
+ 
+         // Store the operation.
+         LoadOperation operation;
+@@ -1069,6 +1074,148 @@ namespace RT64 {
+         extended.global.rectMotion[1] = y;
+     }
+ 
++    void RDP::setTextureMotion(const TextureMotion &motion) {
++        for (uint32_t i = 0; i < textureMotion.setCount; i++) {
++            if (textureMotion.set[i].address == motion.address) {
++                textureMotion.set[i] = motion;
++                return;
++            }
++        }
++
++        // The oldest goes if there are too many.
++        if (textureMotion.setCount == textureMotion.set.size()) {
++            std::rotate(textureMotion.set.begin(), textureMotion.set.begin() + 1, textureMotion.set.end());
++            textureMotion.setCount--;
++        }
++
++        textureMotion.set[textureMotion.setCount++] = motion;
++    }
++
++    void RDP::loadTextureMotion(const LoadTile &tile, bool swapped) {
++        for (uint32_t i = 0; i < textureMotion.setCount; i++) {
++            if (textureMotion.set[i].address == texture.address) {
++                TextureMotion &motion = textureMotion.loaded[tile.tmem];
++                motion = textureMotion.set[i];
++                motion.swapped = swapped;
++                return;
++            }
++        }
++
++        if (!textureMotion.loaded.empty()) {
++            textureMotion.loaded.erase(tile.tmem);
++        }
++    }
++
++    // How far the texture moves from the other to this one, in texels: zero if they aren't the same picture moved.
++    static std::array<int8_t, 2> findTextureShift(const uint8_t *RDRAM, const RDP::TextureMotion &motion, uint32_t width, uint32_t height, uint32_t rowBytes, uint32_t palette) {
++        // The series are made of the same picture reduced to 16 colors each time, which leaves them this close.
++        const int MaxDifference = 2;
++        std::vector<std::array<int8_t, 4>> texels[2];
++        for (uint32_t i = 0; i < 2; i++) {
++            const uint32_t address = (i == 0) ? motion.otherAddress : motion.address;
++            const uint32_t paletteAddress = ((i == 0) ? motion.otherPalette : motion.palette) + palette * 32;
++            texels[i].resize(width * height);
++            for (uint32_t y = 0; y < height; y++) {
++                for (uint32_t x = 0; x < width; x++) {
++                    const uint32_t column = (motion.swapped && (y & 1)) ? ((x >> 1) ^ 4) : (x >> 1);
++                    const uint8_t pair = RDRAM[(address + y * rowBytes + column) ^ 3];
++                    const uint32_t colorAddress = paletteAddress + ((x & 1) ? (pair & 0xF) : (pair >> 4)) * 2;
++                    const uint16_t color = (RDRAM[colorAddress ^ 3] << 8) | RDRAM[(colorAddress + 1) ^ 3];
++                    texels[i][y * width + x] = { int8_t(color >> 11), int8_t((color >> 6) & 31), int8_t((color >> 1) & 31), int8_t((color & 1) * 31) };
++                }
++            }
++        }
++
++        auto isShift = [&](int dx, int dy) {
++            for (uint32_t y = 0; y < height; y++) {
++                for (uint32_t x = 0; x < width; x++) {
++                    const auto &a = texels[0][y * width + x];
++                    const auto &b = texels[1][((y + dy) & (height - 1)) * width + ((x + dx) & (width - 1))];
++                    for (uint32_t c = 0; c < 4; c++) {
++                        if (abs(a[c] - b[c]) > MaxDifference) {
++                            return false;
++                        }
++                    }
++                }
++            }
++
++            return true;
++        };
++
++        // The shortest way, and no more than a quarter of the texture: past that it could as well be the other way.
++        const int maxX = width / 4;
++        const int maxY = height / 4;
++        for (int distance = 0; distance <= (maxX + maxY); distance++) {
++            for (int dy = -std::min(distance, maxY); dy <= std::min(distance, maxY); dy++) {
++                const int dx = distance - abs(dy);
++                if (dx > maxX) {
++                    continue;
++                }
++
++                if (isShift(dx, dy)) {
++                    return { int8_t(dx), int8_t(dy) };
++                }
++                else if ((dx != 0) && isShift(-dx, dy)) {
++                    return { int8_t(-dx), int8_t(dy) };
++                }
++            }
++        }
++
++        return { 0, 0 };
++    }
++
++    bool RDP::getTextureMotion(const LoadTile &tile, interop::float2 &from, interop::float2 &to) {
++        if (textureMotion.loaded.empty() || (tile.siz != G_IM_SIZ_4b) || (otherMode.textLUT() == 0)) {
++            return false;
++        }
++
++        auto it = textureMotion.loaded.find(tile.tmem);
++        if (it == textureMotion.loaded.end()) {
++            return false;
++        }
++
++        const TextureMotion &motion = it->second;
++        const uint32_t width = 1U << tile.masks;
++        const uint32_t height = 1U << tile.maskt;
++        const uint32_t rowBytes = tile.line << 3;
++        if ((tile.masks < 2) || (tile.maskt < 2) || (width > (rowBytes * 2)) || ((rowBytes * height) > (RDP_TMEM_BYTES / 2))) {
++            return false;
++        }
++
++        // Nothing past the end of the memory.
++        const uint32_t MemoryEnd = 0x800000 - 0x1000;
++        if (std::max({ motion.address, motion.otherAddress, motion.palette, motion.otherPalette }) > MemoryEnd) {
++            return false;
++        }
++
++        // Memory is used for other textures later on, so what's in it is part of the key.
++        const uint8_t *RDRAM = state->RDRAM;
++        XXH3_state_t xxh3;
++        XXH3_64bits_reset(&xxh3);
++        for (uint32_t address : { motion.address, motion.otherAddress }) {
++            XXH3_64bits_update(&xxh3, &RDRAM[address & ~7U], rowBytes * height + 8);
++        }
++
++        for (uint32_t address : { motion.palette, motion.otherPalette }) {
++            XXH3_64bits_update(&xxh3, &RDRAM[(address + tile.palette * 32) & ~7U], 40);
++        }
++
++        const uint32_t layout[] = { motion.address & 7, motion.otherAddress & 7, tile.masks, tile.maskt, rowBytes, motion.swapped };
++        XXH3_64bits_update(&xxh3, layout, sizeof(layout));
++        const uint64_t key = XXH3_64bits_digest(&xxh3);
++        auto shiftIt = textureMotion.shifts.find(key);
++        if (shiftIt == textureMotion.shifts.end()) {
++            shiftIt = textureMotion.shifts.emplace(key, findTextureShift(RDRAM, motion, width, height, rowBytes, tile.palette)).first;
++        }
++
++        // Only along the sides on which the texture repeats: at others, its end would come into view.
++        const float shiftS = (tile.cms == G_TX_WRAP) ? shiftIt->second[0] * 4.0f : 0.0f;
++        const float shiftT = (tile.cmt == G_TX_WRAP) ? shiftIt->second[1] * 4.0f : 0.0f;
++        from = { shiftS * motion.from, shiftT * motion.from };
++        to = { shiftS * motion.to, shiftT * motion.to };
++        return (shiftS != 0.0f) || (shiftT != 0.0f);
++    }
++
+     void RDP::setRectAspect(uint8_t aspect) {
+         extended.global.rectAspect = aspect;
+     }
+@@ -1097,6 +1244,8 @@ namespace RT64 {
+         extended.global.rectAspect = G_EX_ASPECT_AUTO;
+         extended.global.rectMotion[0] = 0;
+         extended.global.rectMotion[1] = 0;
++        textureMotion.setCount = 0;
++        textureMotion.loaded.clear();
+     }
+     
+     void RDP::drawTris(uint32_t triCount, const float *pos, const float *tc, const float *col, uint8_t tile, uint8_t levels) {
+diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
+index 1c8f26f..4e735ea 100644
+--- a/src/hle/rt64_rdp.h
++++ b/src/hle/rt64_rdp.h
+@@ -7,6 +7,7 @@
+ #include "common/rt64_common.h"
+ 
+ #include <array>
++#include <unordered_map>
+ #include <stdint.h>
+ 
+ #include "../include/rt64_extended_gbi.h"
+@@ -74,6 +75,24 @@ namespace RT64 {
+         LoadTile tiles[RDP_TILES] = {};
+         uint64_t tileReplacementHashes[RDP_TILES] = {};
+ 
++        // Recomp: gEXSetTextureMotion.
++        struct TextureMotion {
++            uint32_t address = 0;
++            uint32_t otherAddress = 0;
++            uint32_t palette = 0;
++            uint32_t otherPalette = 0;
++            float from = 0.0f;
++            float to = 0.0f;
++            bool swapped = false; // odd rows are stored with their words swapped, for a load that doesn't
++        };
++
++        struct {
++            std::array<TextureMotion, 8> set;
++            uint32_t setCount = 0;
++            std::unordered_map<uint32_t, TextureMotion> loaded; // by TMEM word
++            std::unordered_map<uint64_t, std::array<int8_t, 2>> shifts;
++        } textureMotion;
++
+         struct {
+             uint32_t address = 0;
+             uint8_t fmt = 0;
+@@ -201,6 +220,9 @@ namespace RT64 {
+         void setScissorAlign(const ExtendedAlignment &extAlignment);
+         void setRectAspect(uint8_t aspect);
+         void setRectMotion(int16_t x, int16_t y);
++        void setTextureMotion(const TextureMotion &motion);
++        void loadTextureMotion(const LoadTile &tile, bool swapped);
++        bool getTextureMotion(const LoadTile &tile, interop::float2 &from, interop::float2 &to);
+         void forceUpscale2D(bool force);
+         void forceTrueBilerp(uint8_t mode);
+         void forceScaleLOD(bool force);
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index c49139d..0596bfe 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -277,6 +277,11 @@ namespace RT64 {
+                     dstCallTile.minTexcoord = { INT_MAX, INT_MAX };
+                     dstCallTile.maxTexcoord = { INT_MIN, INT_MIN };
+                     dstCallTile.rectMaxTexel = { INT_MIN, INT_MIN };
++                    dstCallTile.motionFrom = { 0.0f, 0.0f };
++                    dstCallTile.motionTo = { 0.0f, 0.0f };
++                    if (rdp->getTextureMotion(tile, dstCallTile.motionFrom, dstCallTile.motionTo)) {
++                        drawData.textureMotionUsed = true;
++                    }
+ 
+                     // Determine the line width that guarantees image alignment for this tile.
+                     const bool RGBA32 = (tile.siz == G_IM_SIZ_32b) && (tile.fmt == G_IM_FMT_RGBA);
+@@ -1168,7 +1173,6 @@ namespace RT64 {
+         ext.transformsUploader->submit(ext.framebufferGraphicsWorker, {
+             { workload.drawData.viewProjTransforms.data(), workload.drawRanges.viewProjTransforms, sizeof(interop::float4x4), RenderBufferFlag::STORAGE, { }, &workload.drawBuffers.viewProjTransformsBuffer},
+             { workload.drawData.worldTransforms.data(), workload.drawRanges.worldTransforms, sizeof(interop::float4x4), RenderBufferFlag::STORAGE, { }, &workload.drawBuffers.worldTransformsBuffer},
+-            { workload.drawData.worldTransforms.data(), workload.drawRanges.worldTransforms, sizeof(interop::float4x4), RenderBufferFlag::STORAGE, { }, &workload.drawBuffers.curWorldTransformsBuffer},
+         });
+ 
+         if (renderToRDRAM) {
+diff --git a/src/hle/rt64_workload.cpp b/src/hle/rt64_workload.cpp
+index b4c85f5..1a44cd6 100644
+--- a/src/hle/rt64_workload.cpp
++++ b/src/hle/rt64_workload.cpp
+@@ -63,6 +63,7 @@ namespace RT64 {
+         drawData.posScreen.clear();
+         drawData.rdpTiles.clear();
+         drawData.lerpRdpTiles.clear();
++        drawData.textureMotionUsed = false;
+         drawData.gpuTiles.clear();
+         drawData.callTiles.clear();
+         drawData.rspViewports.clear();
+diff --git a/src/hle/rt64_workload.h b/src/hle/rt64_workload.h
+index 1b353f8..e58ef84 100644
+--- a/src/hle/rt64_workload.h
++++ b/src/hle/rt64_workload.h
+@@ -57,6 +57,7 @@ namespace RT64 {
+         std::vector<interop::float4x4> lerpWorldTransforms;
+         std::vector<interop::RDPTile> rdpTiles;
+         std::vector<interop::RDPTile> lerpRdpTiles;
++        bool textureMotionUsed = false;
+         std::vector<interop::GPUTile> gpuTiles;
+         std::vector<DrawCallTile> callTiles;
+         std::vector<interop::RSPViewport> rspViewports;
+@@ -158,7 +159,6 @@ namespace RT64 {
+         BufferPair rspLightsBuffer;
+         BufferPair rspLookAtBuffer;
+         BufferPair worldTransformsBuffer;
+-        BufferPair curWorldTransformsBuffer; // the frame's own, never interpolated (lighting, texgen)
+         BufferPair viewProjTransformsBuffer;
+         BufferPair prevWorldTransformsBuffer;
+         BufferPair invTWorldTransformsBuffer;
+diff --git a/src/render/rt64_tile_processor.cpp b/src/render/rt64_tile_processor.cpp
+index c36b5e8..e23e924 100644
+--- a/src/render/rt64_tile_processor.cpp
++++ b/src/render/rt64_tile_processor.cpp
+@@ -30,6 +30,19 @@ namespace RT64 {
+                 lerpRdpTiles = curRdpTiles;
+ 
+                 for (size_t t = 0; t < curRdpTiles.size(); t++) {
++                    // Recomp: the texture itself moved since the previous frame.
++                    const DrawCallTile &callTile = drawData.callTiles[t];
++                    const float motionS = callTile.motionFrom.x + (callTile.motionTo.x - callTile.motionFrom.x) * p.curFrameWeight;
++                    const float motionT = callTile.motionFrom.y + (callTile.motionTo.y - callTile.motionFrom.y) * p.curFrameWeight;
++                    if ((motionS != 0.0f) || (motionT != 0.0f)) {
++                        interop::RDPTile &movedTile = lerpRdpTiles[t];
++                        movedTile.uls += motionS;
++                        movedTile.lrs += motionS;
++                        movedTile.ult += motionT;
++                        movedTile.lrt += motionT;
++                        continue;
++                    }
++
+                     const GameFrameMap::TileMap &tileMap = workloadMap.tiles[t];
+                     if (!tileMap.mapped) {
+                         continue;

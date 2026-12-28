@@ -15,9 +15,13 @@
 // Original keeps the HUD in the 4:3 area, Clamp 16:9 (the default) puts it
 // at the window's edges up to 16:9, Full at the edges of any window.
 //
+// At the end of a stage the score goes from the top right to the middle as it grows, where the clear points are
+// drawn next to it, without an anchor. Its anchor moves with it, the same for all its digits.
+//
 // Hooks (bmh.*.toml): bmh_hud_begin before the scene draw's HUD call,
 // bmh_hud_end after it (player 2's rows are drawn there, still anchored),
-// and bmh_hud_element at the start of both helpers.
+// and bmh_hud_element and bmh_hud_number at the start of the two helpers.
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 
@@ -41,10 +45,11 @@ namespace {
     struct Places {
         GameFunc sprite, number;
         uint32_t slide; // s16: how far the HUD has slid out (top up, bottom down)
+        uint32_t score; // s32: how far the score has gone to the middle, of 15
     };
-    const Places us_places = { us_func_8006F570, us_func_8006F664, 0x80177A10 };
-    const Places jp_places = { jp_func_8006F650, jp_func_8006F744, 0x801779F8 };
-    const Places eu_places = { eu_func_8006F580, eu_func_8006F674, 0x80177A10 };
+    const Places us_places = { us_func_8006F570, us_func_8006F664, 0x80177A10, 0x80177A4C };
+    const Places jp_places = { jp_func_8006F650, jp_func_8006F744, 0x801779F8, 0x80177A0C };
+    const Places eu_places = { eu_func_8006F580, eu_func_8006F674, 0x80177A10, 0x80177A4C };
 
     const Places* places() {
         switch (bmh::running_version()) {
@@ -60,23 +65,27 @@ namespace {
     constexpr uint16_t kOriginLeft = 0x0;    // G_EX_ORIGIN_LEFT
     constexpr uint16_t kOriginRight = 0x400; // G_EX_ORIGIN_RIGHT
     constexpr uint16_t kOriginNone = 0x800;  // G_EX_ORIGIN_NONE
-    // RT64 adds the framebuffer width to right-anchored coordinates, so they
-    // are given from the right edge: -320 in 10.2 fixed point.
-    constexpr int16_t kRightOriginShift = -320 * 4;
+    // An origin is a place in the window in 1/1024 of its width. RT64 adds as much of the framebuffer's
+    // width to the coordinates, so that is taken off them.
+    constexpr int origin_shift(uint16_t origin) {
+        return -(320 * 4 * origin) / 0x400;
+    }
 
-    enum class Align { None, Left, Right };
+    constexpr int kScoreDigits = 5;
+    constexpr int kScoreSteps = 15;
 
     bool in_hud = false;
     bool drawing_player2 = false;
-    Align emitted = Align::None;
+    uint16_t emitted = kOriginNone;
+    int score_digits = 0; // of the score, still to be drawn
     bool scissor_pushed = false;
 
     gpr kseg0(uint32_t address) {
         return (gpr)(int32_t)address;
     }
 
-    void emit(uint8_t* rdram, Align align) {
-        if (align == emitted) {
+    void emit(uint8_t* rdram, uint16_t origin) {
+        if (origin == emitted) {
             return;
         }
         gpr head = kseg0((uint32_t)MEM_W(0, kseg0(kDisplayListHead)));
@@ -88,29 +97,22 @@ namespace {
         // gEXEnable: the microcode's no-op (0x00 in BMH's F3DEX) with RT64's
         // magic number, registering opcode 0x64 (free in F3DEX).
         cmd(0x00525464, 0x10000064);
-        if (align != Align::None && !scissor_pushed) {
+        if (origin != kOriginNone && !scissor_pushed) {
             cmd(0x64000017, 0); // gEXPushScissor
             // gEXSetScissor(G_SC_NON_INTERLACE, LEFT, RIGHT, 0, 0, 0, 240): the whole window.
             cmd(0x64000005, (kOriginLeft << 2) | (kOriginRight << 14));
             cmd(0, 240u * 4);
             scissor_pushed = true;
         }
-        uint16_t origin = kOriginNone;
-        int16_t offset = 0;
-        if (align == Align::Left) {
-            origin = kOriginLeft;
-        } else if (align == Align::Right) {
-            origin = kOriginRight;
-            offset = kRightOriginShift;
-        }
+        const int16_t offset = origin == kOriginNone ? 0 : (int16_t)origin_shift(origin);
         cmd(0x64000006, (origin & 0xFFF) | ((origin & 0xFFF) << 12)); // gEXSetRectAlign
         cmd((uint32_t)(uint16_t)offset << 16, (uint32_t)(uint16_t)offset << 16);
-        if (align == Align::None && scissor_pushed) {
+        if (origin == kOriginNone && scissor_pushed) {
             cmd(0x64000018, 0); // gEXPopScissor
             scissor_pushed = false;
         }
         MEM_W(0, kseg0(kDisplayListHead)) = (int32_t)(uint32_t)head;
-        emitted = align;
+        emitted = origin;
     }
 
     // Calls a game function with arguments past a0-a3 on the stack.
@@ -148,15 +150,35 @@ extern "C" void bmh_hud_element(uint8_t* rdram, void* ctx, int x) {
             y = (gpr)((int32_t)y - bmh::coop::kHudRow);
         }
     }
-    emit(rdram, x < 160 ? Align::Left : Align::Right);
+    // Each digit of a number is drawn with the sprite helper, which comes here too.
+    if (score_digits > 0) {
+        score_digits--;
+        return;
+    }
+    emit(rdram, x < 160 ? kOriginLeft : kOriginRight);
+}
+
+// The number of digits is on the stack, past the helper's own part of it (0x30 bytes).
+extern "C" void bmh_hud_number(uint8_t* rdram, void* ctx, int x) {
+    const Places* at = places();
+    if (in_hud && !drawing_player2 && at != nullptr) {
+        const int moved = std::clamp((int)MEM_W(0, kseg0(at->score)), 0, kScoreSteps);
+        if (moved > 0 && MEM_W(0x48, static_cast<recomp_context*>(ctx)->r29) == kScoreDigits) {
+            emit(rdram, (uint16_t)(kOriginRight - (kOriginRight / 2) * moved / kScoreSteps));
+            score_digits = kScoreDigits;
+            return;
+        }
+    }
+    bmh_hud_element(rdram, ctx, x);
 }
 
 extern "C" void bmh_hud_end(uint8_t* rdram, void* ctx) {
     drawing_player2 = true;
     bmh::coop::draw_hud(rdram, static_cast<recomp_context*>(ctx));
     drawing_player2 = false;
-    emit(rdram, Align::None);
+    emit(rdram, kOriginNone);
     in_hud = false;
+    score_digits = 0;
 }
 
 int bmh::hud::slide(uint8_t* rdram) {

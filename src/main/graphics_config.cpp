@@ -158,6 +158,20 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     });
     bmh::android::add_gpu_driver_option(graphics);
 #endif
+
+    namespace options = recompui::config::graphics::options;
+    recompui::config::set_option_order(recompui::config::graphics::id, {
+        // The window and what's in it.
+        options::wm_option, options::res_option, options::ds_option, options::ar_option, options::hr_option,
+        options::rr_option, options::rr_manual_value,
+        // How clean the picture is.
+        options::msaa_option, fxaa_id, texture_filtering_id, art_2d_id, picture_scaling_id, sharpen_id, texture_packs_id,
+        // How it looks.
+        screen_filter_id, bloom_id, vignette_id, brightness_id, contrast_id, gamma_id, saturation_id,
+        // What draws it.
+        options::api_option, options::hpfb_option, "gpu_driver",
+        "frame_generation", "lsfg_multiplier", "lsfg_quality",
+    });
 }
 
 void bmh::config::apply_texture_packs() {

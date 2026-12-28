@@ -9,9 +9,13 @@
 // Each object's matrices also get an ID made of the object, its part and its model, so RT64 doesn't
 // have to guess which of several alike went where.
 //
+// Conveyor belts, rivers and waterfalls are a series of pictures, each the one before moved a little.
+// RT64 gets the picture before with each, to move the texture in between too (lib-patches/rt64/0043).
+//
 // Hooks (bmh.*.toml): bmh_camera at the start of guLookAt, bmh_object as the game picks an object's
 // part to draw, bmh_object_begin and bmh_object_end around the drawing of its model. Everything
 // is written into the picture's own display list and comes from the game's state, the same in netplay's PCs.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -31,6 +35,13 @@ namespace {
     constexpr uint32_t kModelSize = 0x70;
     constexpr uint32_t kModelCount = 256;
     constexpr uint32_t kModelTime = 0x24;             // f32: where its animation is
+
+    // An object's animated textures. Each has the series' description, and where it is in it.
+    constexpr uint32_t kObjectTextures = 0x148;       // s16[4]: -1 for none
+    constexpr uint32_t kTextures = 0x8016C298;        // every version
+    constexpr uint32_t kTextureCount = 128;
+    constexpr uint32_t kFiles = 0x8016CAA0;           // a pointer and a size for each, every version
+    constexpr uint32_t kPictureBuffer = 0x8016E104;   // what the picture is written to, another than the last one's
 
     // Kinds whose animation starts over with a jump: a bomb's explosion, the arrows at the goal.
     constexpr int kExplosion = 0x06;
@@ -54,6 +65,14 @@ namespace {
     uint32_t part = 0;
     bool player2 = false; // drawing player 2, who is in player 1's objects for that
     float model_times[kModelCount]{};
+
+    struct TextureState {
+        uint32_t series;
+        uint32_t buffer; // of the picture this is for
+        float place;     // in the series, by its texture's number
+        float moved;     // since the picture before
+    };
+    TextureState texture_states[kTextureCount]{};
 
     gpr kseg0(uint32_t address) {
         return (gpr)(int32_t)address;
@@ -97,6 +116,64 @@ namespace {
         }
         void pop_group() { cmd(0x6400000D, 1); }
     };
+
+    // Tells RT64 how the object's animated textures move. The series (bytes): 4 the textures' numbers and
+    // 8 the palettes' by step, 0 how many updates each step is shown, 12 and 16 where the numbers' data is in
+    // the file (20), 24 the number of steps, 25 the one it goes on from after the last.
+    void texture_motion(uint8_t* rdram, List& list, uint32_t address) {
+        for (uint32_t i = 0; i < 4; i++) {
+            const int index = MEM_H(kObjectTextures + i * 2, kseg0(address));
+            if (index < 0 || index >= (int)kTextureCount) {
+                continue;
+            }
+            const gpr texture = kseg0(kTextures + index * 8);
+            const uint32_t series_address = (uint32_t)MEM_W(0, texture);
+            if (series_address == 0 || MEM_BU(7, texture) != part) {
+                continue;
+            }
+            const gpr series = kseg0(series_address);
+            const int steps = MEM_B(24, series);
+            const int step = MEM_BU(5, texture);
+            const uint32_t times = (uint32_t)MEM_W(0, series);
+            const uint32_t numbers = (uint32_t)MEM_W(4, series);
+            const uint32_t palettes = (uint32_t)MEM_W(8, series);
+            if (steps < 3 || step >= steps || MEM_B(25, series) != 0 || times == 0 || numbers == 0 || palettes == 0) {
+                continue;
+            }
+
+            // The part of its time the step has had, of which the texture counts down the rest.
+            const int time = std::max<int>(MEM_BU(step, kseg0(times)), 1);
+            const int waited = std::clamp(time - 1 - (int)MEM_BU(4, texture), 0, time - 1);
+            const float place = step + (float)waited / time;
+            TextureState& state = texture_states[index];
+            const uint32_t buffer = (uint32_t)MEM_W(0, kseg0(kPictureBuffer));
+            if (state.series != series_address) {
+                state = { series_address, buffer, place, 1.0f / time };
+            }
+            else if (state.buffer != buffer) {
+                // It stands still while the game is paused.
+                float moved = place - state.place;
+                if (moved < 0.0f) {
+                    moved += steps;
+                }
+                state = { series_address, buffer, place, moved <= 1.0f ? moved : 0.0f };
+            }
+
+            const int before = (step == 0 ? steps : step) - 1;
+            const uint32_t file = (uint32_t)MEM_W(0, kseg0(kFiles + MEM_H(20, series) * 8));
+            const auto data = [&](uint32_t numbers_address, int offsets, int at_step) {
+                const int number = MEM_BU(at_step, kseg0(numbers_address));
+                return (file + (uint32_t)MEM_W(number * 4, kseg0((uint32_t)MEM_W(offsets, series)))) & 0xFFFFFF;
+            };
+            const float to = place - step;
+            const int from_bits = (int)std::lround((to - state.moved) * 256.0f);
+            const int to_bits = (int)std::lround(to * 256.0f);
+            // gEXSetTextureMotion
+            list.cmd(0x64000035, data(numbers, 12, step));
+            list.cmd(data(numbers, 12, before), data(palettes, 16, step));
+            list.cmd(data(palettes, 16, before), ((uint32_t)(from_bits & 0xFFFF) << 16) | (uint32_t)(to_bits & 0xFFFF));
+        }
+    }
 
     double dot(const double* a, const double* b) {
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -207,6 +284,9 @@ extern "C" void bmh_object_begin(uint8_t* rdram, uint32_t at, uint32_t model) {
     }
     List list(rdram, kseg0(at));
     list.enable();
+    if (object < kObjectCount) {
+        texture_motion(rdram, list, kObjects + object * kObjectSize);
+    }
     list.group(id, true, false, true);
 }
 
