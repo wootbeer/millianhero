@@ -80,6 +80,10 @@ namespace bmh::config {
     void add_touch_options(recomp::config::Config& touch);
 #endif
 
+    // Show FPS (src/main/fps_counter.cpp); update it as the game's window is.
+    bool get_show_fps();
+    void update_fps_counter();
+
     // Object Draw Distance: 0 the game's own, 1 twice as far, 2 to where the
     // level's fog ends (src/game/object_distance.cpp).
     uint32_t get_object_distance();

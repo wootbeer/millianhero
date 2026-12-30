@@ -314,6 +314,7 @@ static void update_gfx(void*) {
     // Pumps the window's events (otherwise Windows marks it "Not Responding").
     recompinput::handle_events();
     bmh::config::apply_frame_options();
+    bmh::config::update_fps_counter();
 }
 
 // --- Audio ----------------------------------------------------------------

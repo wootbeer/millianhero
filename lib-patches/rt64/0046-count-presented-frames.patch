@@ -1,0 +1,56 @@
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index e91e203..b578f89 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -430,6 +430,7 @@ namespace RT64 {
+                 RenderCommandSemaphore *waitSemaphore = drawSemaphores[swapChainIndex].get();
+                 presentTimestamp = Timer::current();
+                 swapChainValid = ext.swapChain->present(swapChainIndex, &waitSemaphore, 1);
++                countPresent();
+                 presentProfiler.logAndRestart();
+ 
+                 // Recomp: with BMH_PACING_LOG=1, when each frame is handed to the swap chain and
+@@ -602,6 +603,7 @@ namespace RT64 {
+                 }
+ 
+                 swapChainValid = ext.swapChain->present(swapChainIndex, &signalSemaphore, 1);
++                countPresent();
+                 presentProfiler.logAndRestart();
+             }
+         }
+diff --git a/src/render/rt64_screen_filter.h b/src/render/rt64_screen_filter.h
+index ca8a400..da34f3f 100644
+--- a/src/render/rt64_screen_filter.h
++++ b/src/render/rt64_screen_filter.h
+@@ -59,6 +59,10 @@ namespace RT64 {
+     void setSmoothTextures(bool smooth);
+     bool getSmoothTextures();
+ 
++    // How many frames were handed to the display since the start, for a frame rate counter.
++    void countPresent();
++    uint64_t getPresentCount();
++
+     // Whether rectangles (2D images) are always filtered: the ones the game
+     // marks as its HUD (G_EX_BILERP_HUD), and all the others.
+     void setSmoothRects(bool hud, bool others);
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index bbd23f0..3f0cd9b 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -82,6 +82,16 @@ namespace RT64 {
+         return smoothTextures.load(std::memory_order_relaxed);
+     }
+ 
++    static std::atomic<uint64_t> presentCount{ 0 };
++
++    void countPresent() {
++        presentCount.fetch_add(1, std::memory_order_relaxed);
++    }
++
++    uint64_t getPresentCount() {
++        return presentCount.load(std::memory_order_relaxed);
++    }
++
+     static std::atomic<bool> smoothHudRects{ false };
+     static std::atomic<bool> smoothOtherRects{ false };
+ 

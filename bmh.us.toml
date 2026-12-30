@@ -472,3 +472,9 @@ text = "bmh_objects_far(rdram, ctx); // bmh: object distance"
 func = "us_func_8002B154"
 before_vram = 0x8002B194
 text = "if (bmh_object_asleep(rdram, MEM_W(0x1C, ctx->r29))) { goto L_8002B2A4; } // bmh: object distance"
+
+# The sounds of an object's first update wait until it wakes up.
+[[patches.hook]]
+func = "us_func_80017028"
+before_vram = 0x80017028
+text = "if (bmh_object_sound(rdram, ctx)) { return; } // bmh: object distance"

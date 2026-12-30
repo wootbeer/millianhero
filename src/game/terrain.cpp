@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -120,6 +122,18 @@ extern "C" int bmh_terrain_pick(uint8_t* rdram, void* context) {
     });
     for (const Extra& extra : extras) {
         picked.push_back(extra.number);
+    }
+    static const bool log = std::getenv("BMH_DEBUG_OBJECTS") != nullptr;
+    static int updates = 0;
+    if (log && updates++ % 60 == 0) {
+        int all = 0;
+        for (int i = 0; i < count[0] * count[1] * count[2]; i++) {
+            const gpr block = kseg0(blocks + i * 16);
+            all += one_model ? MEM_BU(0, block) != 0xFF : (MEM_BU(1, block) & MEM_BU(2, block) & MEM_BU(3, block)) != 0xFF;
+        }
+        printf("[BMH TERRAIN] blocks %d of %d in sight, %d drawn; %d by %d by %d, models %d, far %.0f\n", (int)picked.size(), all,
+            std::min((int)picked.size(), kMostBlocks), count[0], count[1], count[2], one_model ? 1 : 3, farthest);
+        fflush(stdout);
     }
     for (int i = 0; i < kMostBlocks; i++) {
         MEM_W(i * 4, kseg0(at.list)) = i < (int)picked.size() ? picked[i] + 1 : 0;

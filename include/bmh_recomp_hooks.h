@@ -106,6 +106,7 @@ int bmh_sky_draw(uint8_t* rdram, void* ctx, int wave);
 void bmh_objects_reset(void);
 int bmh_object_asleep(uint8_t* rdram, int slot);
 int bmh_object_kept(uint8_t* rdram, int slot);
+int bmh_object_sound(uint8_t* rdram, void* ctx);
 void bmh_objects_far(uint8_t* rdram, void* ctx);
 // Which of the level's blocks to draw (src/game/terrain.cpp).
 int bmh_terrain_pick(uint8_t* rdram, void* ctx);
