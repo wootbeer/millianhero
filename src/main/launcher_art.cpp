@@ -199,6 +199,74 @@ namespace {
         planet.queue(name);
     }
 
+    // Whether (x, y) from a star's middle is in it: five points, `size` from the middle.
+    bool in_star(float x, float y, float size) {
+        const float r = std::sqrt(x * x + y * y);
+        const float turn = 6.2831853f / 5.0f;
+        float angle = std::fmod(std::atan2(x, -y) + 6.2831853f * 2.0f, turn);
+        angle = std::min(angle, turn - angle); // from the nearest point
+        // The line from a point to the notch beside it.
+        const float inner = size * 0.382f;
+        const float nx = inner * std::cos(turn / 2.0f), ny = inner * std::sin(turn / 2.0f);
+        const float px = r * std::cos(angle), py = r * std::sin(angle);
+        return (nx - size) * py - ny * (px - size) >= 0.0f;
+    }
+
+    void draw_flag(const std::string& name, char version) {
+        constexpr int width = 144, height = 96, samples = 4;
+        constexpr float corner = 10.0f;
+        Picture flag(width, height);
+        for (int i = 0; i < width * samples * height * samples; i++) {
+            const int sx = i % (width * samples), sy = i / (width * samples);
+            const float x = ((float)sx + 0.5f) / samples, y = ((float)sy + 0.5f) / samples;
+            const float past_x = std::max(std::fabs(x - width / 2.0f) - (width / 2.0f - corner), 0.0f);
+            const float past_y = std::max(std::fabs(y - height / 2.0f) - (height / 2.0f - corner), 0.0f);
+            if (past_x * past_x + past_y * past_y > corner * corner) {
+                continue;
+            }
+            float r = 1.0f, g = 1.0f, b = 1.0f;
+            const float mx = x - width / 2.0f, my = y - height / 2.0f;
+            if (version == 'j') {
+                if (mx * mx + my * my < 29.0f * 29.0f) {
+                    r = 0.74f; g = 0.0f; b = 0.18f;
+                }
+            }
+            else if (version == 'e') {
+                r = 0.0f; g = 0.20f; b = 0.60f;
+                for (int star = 0; star < 12; star++) {
+                    const float a = 6.2831853f * (float)star / 12.0f;
+                    if (in_star(mx - 32.0f * std::cos(a), my - 32.0f * std::sin(a), 8.5f)) {
+                        r = 1.0f; g = 0.80f; b = 0.0f;
+                    }
+                }
+            }
+            else {
+                const float stripe = height / 13.0f;
+                if (x < 60.0f && y < stripe * 7.0f) {
+                    r = 0.04f; g = 0.19f; b = 0.38f;
+                    // Fewer, larger stars than the real one's fifty: it's shown small.
+                    const int row = (int)(y / (stripe * 7.0f / 5.0f));
+                    const float cy = ((float)row + 0.5f) * stripe * 7.0f / 5.0f;
+                    for (int star = 0; star < 6 - row % 2; star++) {
+                        if (in_star(x - (5.0f + (float)(row % 2) * 5.0f + (float)star * 10.0f), y - cy, 4.4f)) {
+                            r = g = b = 1.0f;
+                        }
+                    }
+                }
+                else if ((int)(y / stripe) % 2 == 0) {
+                    r = 0.70f; g = 0.10f; b = 0.18f;
+                }
+            }
+            float* p = flag.at(sx / samples, sy / samples);
+            constexpr float part = 1.0f / (samples * samples);
+            p[0] += r * part;
+            p[1] += g * part;
+            p[2] += b * part;
+            p[3] += part;
+        }
+        flag.queue(name);
+    }
+
     void fill(Element* element) {
         element->set_position(Position::Absolute);
         element->set_top(0);
@@ -254,6 +322,17 @@ void bmh::launcher_art::init(LauncherMenu* menu) {
     add_planet(context, background, "?/bmh/moon", 13.0f, 21.0f, 6.5f);
 
     start_time = std::chrono::steady_clock::now();
+}
+
+const char* bmh::launcher_art::flag(const char* version) {
+    static bool drawn = false;
+    if (!drawn) {
+        drawn = true;
+        draw_flag("?/bmh/flag_us", 'u');
+        draw_flag("?/bmh/flag_jp", 'j');
+        draw_flag("?/bmh/flag_eu", 'e');
+    }
+    return version[0] == 'j' ? "?/bmh/flag_jp" : version[0] == 'e' ? "?/bmh/flag_eu" : "?/bmh/flag_us";
 }
 
 void bmh::launcher_art::update() {

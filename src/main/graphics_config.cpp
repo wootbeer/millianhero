@@ -59,6 +59,7 @@ namespace {
     const std::string show_fps_id = "show_fps";
 
     const std::string object_distance_id = "object_distance";
+    const std::string terrain_distance_id = "terrain_distance";
     const std::vector<recomp::config::ConfigOptionEnumOption> object_distance_options = {
         {0, "Original", "Original"},
         {1, "Far", "Far"},
@@ -128,6 +129,13 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         "Bilinear filtering for the health, score, gems and bombs on screen while playing, whatever 2D Art is set to.");
     graphics.add_bool_option(show_fps_id, "Show FPS",
         "Shows in the top left corner how many frames a second reach the screen, interpolated ones included.");
+    graphics.add_enum_option(terrain_distance_id, "Terrain Draw Distance",
+        "How far a stage's terrain can be seen. Most stages show all of theirs already. Some end it early, in fog, "
+        "which moves back with it.<br/><br/>"
+        "<b>Far</b>: twice as far.<br/>"
+        "<b>Farthest</b>: as far as the open stages.<br/><br/>"
+        "Netplay uses the host's setting.",
+        object_distance_options, 0);
     graphics.add_enum_option(object_distance_id, "Object Draw Distance",
         "How far away items, enemies, trees and other objects appear. <recomp-color primary>Far</recomp-color> is twice "
         "the game's own distance and <recomp-color primary>Farthest</recomp-color> as far as the level can be seen. The "
@@ -187,7 +195,7 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     recompui::config::set_option_order(recompui::config::graphics::id, {
         // The window and what's in it.
         options::wm_option, options::res_option, options::ds_option, options::ar_option, options::hr_option,
-        options::rr_option, options::rr_manual_value, show_fps_id, object_distance_id,
+        options::rr_option, options::rr_manual_value, show_fps_id, terrain_distance_id, object_distance_id,
         // How clean the picture is.
         options::msaa_option, fxaa_id, texture_filtering_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
         // How it looks.
@@ -230,6 +238,13 @@ uint32_t bmh::config::get_object_distance() {
         return s->object_distance;
     }
     return graphics_options_added ? std::min(enum_value(object_distance_id), 2u) : 0;
+}
+
+uint32_t bmh::config::get_terrain_distance() {
+    if (const SharedSettings* s = shared_settings_in_use()) {
+        return s->terrain_distance;
+    }
+    return graphics_options_added ? std::min(enum_value(terrain_distance_id), 2u) : 0;
 }
 
 uint32_t bmh::config::get_bloom() {

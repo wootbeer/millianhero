@@ -272,6 +272,11 @@ func = "eu_func_800660EC"
 before_vram = 0x800660EC
 text = "if (bmh_terrain_pick(rdram, ctx)) { return; } // bmh: terrain"
 
+[[patches.hook]]
+func = "eu_func_800821F0"
+before_vram = 0x8008229C
+text = "ctx->f6.fl = bmh_far_plane(ctx->f6.fl); // bmh: how far the camera sees"
+
 # Objects are only drawn in a box around the point the camera looks at (each
 # level's own), and their shadows in a smaller one: too narrow in widescreen.
 # Both flags are only for drawing, and only objects near enough to exist have

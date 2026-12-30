@@ -4,9 +4,13 @@
 
 ### Added
 - A background for the launcher: a slowly drifting starfield with a planet and a moon.
+- The launcher has one Start Game and one Netplay for all versions: with more than one ROM loaded, flags above them
+  pick the version, and the last pick is remembered. Its title is Millian Hero.
 - Graphics tab: Object Draw Distance (Original, Far, Farthest), for items, enemies, trees and other objects to
   appear from further away. The far ones stand still until the game would have made them, so it plays the same.
   Netplay uses the host's setting. Trees come first where there isn't room for everything.
+- Graphics tab: Terrain Draw Distance (Original, Far, Farthest), for the stages that end their terrain early in fog.
+  The fog moves back with it. Netplay uses the host's setting.
 - Graphics tab: Show FPS, how many frames a second reach the screen.
 - Graphics tab: Smooth Menus and Smooth HUD, bilinear filtering for just the menus or just the HUD.
 - Graphics tab: Texture Filtering (N64 or Smooth), 2D Art and Picture Scaling

@@ -241,6 +241,7 @@ bmh::config::SharedSettings bmh::config::get_shared_settings() {
     settings.friendly_fire = get_coop_friendly_fire() ? 1u : 0u;
     settings.keep_in_view = (uint32_t)get_coop_keep_in_view();
     settings.object_distance = get_object_distance();
+    settings.terrain_distance = get_terrain_distance();
     settings.english_text = get_english_text() && bmh::english_text::available() ? 1u : 0u;
     bmh::cheats::get_values(settings.cheats, kSharedCheats);
     for (int player = 0; player < 2; player++) {
@@ -265,6 +266,9 @@ std::string bmh::config::describe_shared_settings(const SharedSettings& settings
     text += std::string("Co-op Health: ") + (settings.coop_health == 0 ? "Shared" : "Separate") + "\n";
     text += std::string("Friendly Fire: ") + (settings.friendly_fire != 0 ? "On" : "Off") + "\n";
     text += std::string("Keep Player 2 in View: ") + (settings.keep_in_view == 0 ? "Off" : settings.keep_in_view == 1 ? "Player 2 Stops" : "Both Stop") + "\n";
+    if (settings.terrain_distance != 0) {
+        text += std::string("Terrain Draw Distance: ") + (settings.terrain_distance == 1 ? "Far" : "Farthest") + "\n";
+    }
     if (settings.object_distance != 0) {
         text += std::string("Object Draw Distance: ") + (settings.object_distance == 1 ? "Far" : "Farthest") + "\n";
     }

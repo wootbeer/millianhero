@@ -1290,6 +1290,7 @@ namespace {
         settings.friendly_fire = settings.friendly_fire != 0 ? 1u : 0u;
         settings.keep_in_view = settings.keep_in_view <= 2 ? settings.keep_in_view : 0u;
         settings.object_distance = settings.object_distance <= 2 ? settings.object_distance : 0u;
+        settings.terrain_distance = settings.terrain_distance <= 2 ? settings.terrain_distance : 0u;
         settings.english_text = settings.english_text != 0 ? 1u : 0u;
         const uint32_t colors = (uint32_t)bmh::config::player_color_names().size();
         for (int port = 0; port < kMaxPlayers; port++) {
@@ -1305,6 +1306,7 @@ namespace {
         return a.coop_health == b.coop_health && a.friendly_fire == b.friendly_fire &&
             a.keep_in_view == b.keep_in_view && a.english_text == b.english_text &&
             a.object_distance == b.object_distance &&
+            a.terrain_distance == b.terrain_distance &&
             std::memcmp(a.cheats, b.cheats, sizeof(a.cheats)) == 0;
     }
 

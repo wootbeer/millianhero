@@ -238,7 +238,7 @@ extern "C" void bmh_objects_far(uint8_t* rdram, void* context) {
     }
 
     // Twice as far, or to where the level's fog ends.
-    const float far_plane = read_float(rdram, at->far_plane);
+    const float far_plane = bmh_far_plane(read_float(rdram, at->far_plane));
     const float far = distance == 1 ? std::min(std::sqrt(near2) * 2, far_plane) : far_plane;
     struct Candidate {
         float distance2;

@@ -1,8 +1,13 @@
 // The launcher menu: Load ROM (or Change ROM) takes any supported version's
-// ROM, with a Start Game option for each one loaded (src/main/main.cpp's
-// supported_games), plus Settings, Add to Steam (src/main/steam_shortcut.cpp),
+// ROM (src/main/main.cpp's supported_games). With more than one loaded, a row
+// of flags picks the version Start Game and Netplay are for, and the last pick
+// is kept in last_version.txt. Then Settings, Add to Steam (src/main/steam_shortcut.cpp),
 // About (src/main/about.cpp) and Exit.
+#include <algorithm>
 #include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -12,7 +17,10 @@
 #include "recompui/recompui.h"
 #include "recompui/program_config.h"
 #include "base/ui_launcher.h"
+#include "elements/ui_button.h"
+#include "elements/ui_image.h"
 #include "elements/ui_label.h"
+#include "recompui/config.h"
 #include "util/file.h"
 #include "bmh_about.h"
 #include "bmh_command_line.h"
@@ -30,16 +38,96 @@ namespace {
     struct RomChoice {
         size_t game_index;
         const char* language;
+        const char* version;
     };
 
-    // Start options are listed in this order.
+    // Flags are listed in this order.
     const RomChoice rom_choices[] = {
-        { 0, "USA" },
-        { 1, "Japan" },
-        { 2, "Europe" },
+        { 0, "USA", "us" },
+        { 1, "Japan", "jp" },
+        { 2, "Europe", "eu" },
     };
 
     void build_menu(recompui::LauncherMenu* menu);
+
+    // --- The version to play ----------------------------------------------
+
+    const RomChoice* selected = nullptr; // a loaded one, once the menu is made
+
+    const recomp::GameEntry& selected_game() {
+        return supported_games[selected != nullptr ? selected->game_index : 0];
+    }
+
+    std::filesystem::path last_version_path() {
+        return recompui::file::get_app_folder_path() / "last_version.txt";
+    }
+
+    void select_version(const RomChoice* choice, bool keep) {
+        selected = choice;
+        recompui::update_game_mod_id(selected_game().mod_game_id);
+        if (keep) {
+            std::ofstream(last_version_path()) << choice->version << "\n";
+        }
+    }
+
+    // The one picked last, or else the first loaded.
+    void select_first_version(const std::vector<const RomChoice*>& loaded) {
+        if (std::find(loaded.begin(), loaded.end(), selected) != loaded.end()) {
+            return;
+        }
+        std::string last;
+        std::ifstream(last_version_path()) >> last;
+        selected = loaded.empty() ? nullptr : loaded[0];
+        for (const RomChoice* choice : loaded) {
+            if (last == choice->version) {
+                selected = choice;
+            }
+        }
+    }
+
+    struct FlagButton {
+        const RomChoice* choice;
+        recompui::Button* button;
+        recompui::Image* flag;
+    };
+    std::vector<FlagButton> flag_buttons;
+
+    void show_selected_flag() {
+        for (const FlagButton& entry : flag_buttons) {
+            const bool on = entry.choice == selected;
+            entry.button->apply_button_style(on ? recompui::ButtonStyle::Primary : recompui::ButtonStyle::Basic);
+            entry.flag->set_opacity(on ? 1.0f : 0.55f);
+        }
+    }
+
+    void add_flags(recompui::GameOptionsMenu* options, const std::vector<const RomChoice*>& loaded) {
+        flag_buttons.clear();
+        if (loaded.size() < 2) {
+            return;
+        }
+        recompui::ContextId context = recompui::get_current_context();
+        recompui::Element* row = context.create_element<recompui::Element>(options, 0, "div", false);
+        row->set_display(recompui::Display::Flex);
+        row->set_flex_direction(recompui::FlexDirection::Row);
+        row->set_justify_content(recompui::JustifyContent::Center);
+        row->set_gap(12.0f);
+        row->set_margin_bottom(12.0f);
+        row->set_as_navigation_container(recompui::NavigationType::Horizontal);
+        for (const RomChoice* choice : loaded) {
+            recompui::Button* button = context.create_element<recompui::Button>(row, choice->language, recompui::ButtonStyle::Basic, recompui::ButtonSize::Large);
+            button->set_flex_direction(recompui::FlexDirection::RowReverse); // the flag before the name
+            button->set_gap(14.0f);
+            recompui::Image* flag = context.create_element<recompui::Image>(button, bmh::launcher_art::flag(choice->version));
+            flag->set_width(54.0f);
+            flag->set_height(36.0f);
+            button->add_pressed_callback([choice] {
+                select_version(choice, true);
+                show_selected_flag();
+            });
+            flag_buttons.push_back({ choice, button, flag });
+        }
+        show_selected_flag();
+    }
 
     // Add to Steam closes Steam first when it's running, which takes a few
     // seconds: that runs on its own thread, and the launcher's update callback
@@ -110,8 +198,8 @@ namespace {
         add_to_steam(*location, false);
     }
 
-    // The game the Netplay screen is for: the first loaded ROM's, or the one
-    // --game or --rom picked.
+    // The game the Netplay screen is for: the picked version's, or the one
+    // --game or --rom says.
     std::u8string netplay_game_id() {
         const std::string& picked = bmh::command_line::netplay_start().game;
         for (const recomp::GameEntry& game : supported_games) {
@@ -119,12 +207,7 @@ namespace {
                 return game.game_id;
             }
         }
-        for (const recomp::GameEntry& game : supported_games) {
-            if (recomp::is_rom_valid(game.game_id)) {
-                return game.game_id;
-            }
-        }
-        return supported_games[0].game_id;
+        return selected_game().game_id;
     }
 
     void update_menu(recompui::LauncherMenu*) {
@@ -172,7 +255,7 @@ namespace {
         wrapper->set_translate_2D(-50.0f, -50.0f, recompui::Unit::Percent);
         wrapper->set_width_auto();
         wrapper->set_height_auto();
-        recompui::Label* title = context.create_element<recompui::Label>(wrapper, recompui::programconfig::get_program_name(), recompui::theme::Typography::Header1);
+        recompui::Label* title = context.create_element<recompui::Label>(wrapper, "Millian Hero", recompui::theme::Typography::Header1);
         title->set_color(recompui::theme::color::Primary);
     }
 
@@ -199,6 +282,11 @@ namespace {
                     case recomp::RomValidationError::Good: {
                         // The runtime only checks stored ROMs at startup.
                         recomp::check_all_stored_roms();
+                        for (const RomChoice& choice : rom_choices) {
+                            if (&supported_games[choice.game_index] == &game) {
+                                select_version(&choice, true);
+                            }
+                        }
                         recompui::ContextId context = recompui::get_launcher_context_id();
                         bool opened = context.open_if_not_already();
                         build_menu(recompui::get_launcher_menu());
@@ -245,38 +333,32 @@ namespace {
             }
         }
 
-        // The menu belongs to the first loaded ROM's game (the USA one if none
-        // is loaded yet).
-        const recomp::GameEntry& menu_game = supported_games[loaded.empty() ? 0 : loaded[0]->game_index];
+        select_first_version(loaded);
+        const recomp::GameEntry& menu_game = selected_game();
         recompui::GameOptionsMenu* options = menu->init_game_options_menu(
             menu_game.game_id, menu_game.mod_game_id, "Bomberman Hero", menu_game.thumbnail_bytes, recompui::GameOptionsMenuLayout::Center);
+        add_flags(options, loaded);
 
-        // The first option is made as the menu's start option, which the launcher
-        // focuses when it shows; its callback is replaced with ours.
-        for (const RomChoice* choice : loaded) {
-            const recomp::GameEntry& game = supported_games[choice->game_index];
-            std::string title = loaded.size() == 1 ? "Start Game" : std::string("Start Game (") + choice->language + ")";
-            recompui::GameOption* option = choice == loaded[0]
-                ? options->add_start_game_or_load_rom_option(title, title)
-                : options->add_option(title, nullptr);
-            option->set_callback([&game]() { start_game(game); });
-        }
-        // A ROM loaded later takes the place of the one before it of its kind.
+        // Made as the menu's start option, which the launcher focuses when it
+        // shows; its callback is replaced with ours.
         if (loaded.empty()) {
             options->add_start_game_or_load_rom_option("Load ROM", "Load ROM")->set_callback(load_rom);
         }
         else {
-            options->add_option("Change ROM", load_rom);
-        }
-        // Co-op online, on a loaded ROM (both players need the same one).
-        for (const RomChoice* choice : loaded) {
-            const recomp::GameEntry& game = supported_games[choice->game_index];
-            std::string title = loaded.size() == 1 ? "Netplay" : std::string("Netplay (") + choice->language + ")";
-            options->add_option(title, [&game]() { bmh::online_menu::open(game.game_id); });
+            options->add_start_game_or_load_rom_option("Start Game", "Start Game")->set_callback([] { start_game(selected_game()); });
+            // Co-op online, on the picked version (both players need the same one).
+            options->add_option("Netplay", [] { bmh::online_menu::open(selected_game().game_id); });
+            // A ROM loaded later takes the place of the one before it of its kind.
+            options->add_option(loaded.size() < std::size(rom_choices) ? "Load Another ROM" : "Change ROM", load_rom);
         }
 
         // Controls and Mods are tabs of Settings.
-        options->add_settings_option();
+        options->add_option("Settings", [] {
+            recompui::update_game_mod_id(selected_game().mod_game_id);
+            recompui::config::set_tab(recompui::config::general::id);
+            recompui::hide_all_contexts();
+            recompui::config::open();
+        });
 #if !defined(__ANDROID__)
         options->add_option("Add to Steam", on_add_to_steam);
 #endif
@@ -286,13 +368,13 @@ namespace {
         // The title and the options under it, centred together in the window
         // (in percent of its height: an option row is about 7%), the options
         // no wider than their longest name.
-        constexpr float title_height = 7.5f, gap = 6.0f, row_height = 7.05f;
+        constexpr float title_height = 7.5f, gap = 6.0f, row_height = 7.05f, flags_height = 8.8f;
 #if defined(__ANDROID__)
-        size_t rows = 2 * loaded.size() + 4; // starts, Load/Change ROM, Netplays, Settings, About, Exit
+        size_t rows = loaded.empty() ? 4 : 6; // Start, Netplay, Load/Change ROM, Settings, About, Exit
 #else
-        size_t rows = 2 * loaded.size() + 5; // starts, Load/Change ROM, Netplays, Settings, Add to Steam, About, Exit
+        size_t rows = loaded.empty() ? 5 : 7; // Start, Netplay, Load/Change ROM, Settings, Add to Steam, About, Exit
 #endif
-        float block = title_height + gap + row_height * rows;
+        float block = title_height + gap + row_height * rows + (flag_buttons.empty() ? 0.0f : flags_height);
         float top = 50.0f - block / 2.0f;
         title_wrapper->set_top(top + title_height / 2.0f, recompui::Unit::Percent);
         options->set_bottom(100.0f - (top + block), recompui::Unit::Percent);

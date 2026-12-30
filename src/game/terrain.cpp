@@ -9,9 +9,14 @@
 // seen (its far plane, where its fog ends). The game's own come first, then the
 // nearest, in case there are too many.
 //
-// Hook (bmh.*.toml): at the start of the function that lists the blocks to
-// draw, instead of the rest of it. The list is the same at any window size, so
-// netplay's PCs agree.
+// Terrain Draw Distance (Graphics tab) moves that far plane back in the levels
+// where it's close. The fog goes with it: the N64 sets fog by depth, which is
+// counted up to the far plane. The game's own value stays as it is in memory.
+//
+// Hooks (bmh.*.toml): bmh_terrain_pick at the start of the function that lists
+// the blocks to draw, instead of the rest of it; bmh_far_plane as the scene's
+// draw reads the far plane for the camera. The list is the same at any window
+// size, so netplay's PCs agree.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -21,6 +26,7 @@
 #include <vector>
 
 #include "recomp.h"
+#include "bmh_config.h"
 #include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
 
@@ -59,6 +65,15 @@ namespace {
     }
 }
 
+extern "C" float bmh_far_plane(float level) {
+    constexpr float open = 20000.0f; // most levels'
+    const uint32_t distance = bmh::config::get_terrain_distance();
+    if (distance == 0 || !(level > 0.0f && level < open)) {
+        return level;
+    }
+    return distance == 1 ? std::min(level * 2.0f, open) : open;
+}
+
 // The block the camera looks at in a0 to a2; how many more to its left in a3,
 // then to its right, below, above, in front (-z) and behind on the stack.
 extern "C" int bmh_terrain_pick(uint8_t* rdram, void* context) {
@@ -75,7 +90,7 @@ extern "C" int bmh_terrain_pick(uint8_t* rdram, void* context) {
     const int origin[3] = { MEM_H(0, kseg0(at.origin_x)), MEM_H(0, kseg0(at.origin_y)), MEM_H(0, kseg0(at.origin_z)) };
     const uint32_t blocks = (uint32_t)MEM_W(0, kseg0(at.blocks));
     const bool one_model = MEM_BU(0, kseg0(at.one_model)) != 0;
-    const float farthest = read_float(rdram, at.far_plane) + kBlockRadius;
+    const float farthest = bmh_far_plane(read_float(rdram, at.far_plane)) + kBlockRadius;
     float eye[3];
     for (int i = 0; i < 3; i++) {
         eye[i] = read_float(rdram, kEye + i * 4);
