@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- A background for the launcher: a slowly drifting starfield with a planet and a moon.
 - Graphics tab: Object Draw Distance (Original, Far, Farthest), for items, enemies, trees and other objects to
   appear from further away. The far ones stand still until the game would have made them, so it plays the same.
   Netplay uses the host's setting. Trees come first where there isn't room for everything.
@@ -101,6 +102,7 @@
   tried on a device yet.
 
 ### Fixed
+- Black areas at the sides of the intro's control room, sea and sky in widescreen.
 - Conveyor belts, rivers, waterfalls and other moving textures are as smooth as
   the rest above the original frame rate. They moved only 30 times a second.
 - Bomberman no longer flashes gray for a frame when he turns around, above the

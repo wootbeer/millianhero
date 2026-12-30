@@ -18,6 +18,7 @@
 #include "ultramodern/ultra64.h"
 #include "ultramodern/ultramodern.hpp"
 
+#include "bmh_intro_scenery.h"
 #include "bmh_english_text.h"
 
 #include "bmh_recomp_hooks.h"
@@ -67,7 +68,7 @@ namespace {
 extern "C" void yield_self_1ms(uint8_t* rdram);
 
 extern "C" void bmh_frame_built(uint8_t* rdram) {
-    (void)rdram;
+    bmh::widen_intro_scenery(rdram);
     frames_built++;
 #if defined(__ANDROID__)
     bmh::android::perf_frame();

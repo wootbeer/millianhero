@@ -16,6 +16,7 @@
 #include "util/file.h"
 #include "bmh_about.h"
 #include "bmh_command_line.h"
+#include "bmh_launcher_art.h"
 #include "bmh_netplay.h"
 #include "bmh_online_menu.h"
 #include "bmh_steam.h"
@@ -127,6 +128,7 @@ namespace {
     }
 
     void update_menu(recompui::LauncherMenu*) {
+        bmh::launcher_art::update();
         bmh::online_menu::update();
         // --netplay, --host, --join: the Netplay screen once the launcher is up.
         static int frames_to_netplay = 30;
@@ -160,6 +162,7 @@ namespace {
         if (title_wrapper != nullptr) {
             return;
         }
+        bmh::launcher_art::init(menu);
         menu->remove_default_title();
         recompui::ContextId context = recompui::get_current_context();
         recompui::Element* wrapper = context.create_element<recompui::Element>(menu, 0, "div", false);

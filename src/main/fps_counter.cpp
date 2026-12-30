@@ -9,6 +9,7 @@
 #include "elements/ui_container.h"
 #include "elements/ui_label.h"
 #include "rt64_screen_filter.h"
+#include "ultramodern/ultramodern.hpp"
 #include "bmh_config.h"
 
 namespace {
@@ -44,6 +45,10 @@ namespace {
 }
 
 void bmh::config::update_fps_counter() {
+    // The launcher only opens while nothing else is shown.
+    if (!ultramodern::is_game_started()) {
+        return;
+    }
     static clock::time_point since = clock::now();
     static uint64_t counted = RT64::getPresentCount();
     std::string text = shown;
