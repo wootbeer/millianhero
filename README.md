@@ -22,9 +22,10 @@ The Windows and Android builds need more testing on real devices. See
 - High resolutions and framerates above the game's own, with its own timing
   kept.
 - Controller, fully remappable, and keyboard.
-- Texture packs: RT64 packs and Rice packs made for emulators.
+- Texture packs: RT64 packs and Rice packs made for emulators. The game's own
+  textures can be enhanced without one, too.
 - CRT, Scanlines, LCD and xBR screen filters, color looks, and bloom.
-- Ambient occlusion, glow from explosions and pickups, field of view, and
+- Per-pixel lighting, ambient occlusion, glow from explosions and pickups, field of view, and
   a resolution that adjusts itself to the graphics card.
 - SMAA and FXAA, sharpening, smooth textures, vignette, and brightness, contrast,
   gamma and saturation.

@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- Graphics tab: Texture Enhancement (Off, Smooth, xBR), the game's own textures redrawn at four times their
+  resolution, without a pack. Texture packs come first where they have one.
+- Graphics tab: Per-Pixel Lighting, for smoother light on round things such as Bomberman's head.
 - Graphics tab: Edge Smoothing (FXAA, or the cleaner SMAA), in place of the FXAA switch. FXAA has to be picked again.
 - Graphics tab: Ambient Occlusion, soft shading in corners and under things (Off, Low, High).
 - Graphics tab: Glow, light from explosions and pickups on what's around them (Off, Low, High).

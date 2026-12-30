@@ -91,6 +91,14 @@ namespace {
         {5, "Muted", "Muted"},
     };
 
+    const std::string texture_enhancement_id = "texture_enhancement"; // RT64::TextureEnhancement
+    const std::vector<recomp::config::ConfigOptionEnumOption> texture_enhancement_options = {
+        {0, "Off", "Off"},
+        {1, "Smooth", "Smooth"},
+        {2, "xBR", "xBR"},
+    };
+
+    const std::string pixel_lighting_id = "pixel_lighting";
     const std::string auto_resolution_id = "auto_resolution";
     const std::string calm_textures_id = "calm_textures";
     const std::string ambient_occlusion_id = "ambient_occlusion";
@@ -179,6 +187,13 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         "Only when <b>Resolution</b> is set to Auto.");
     graphics.add_bool_option(calm_textures_id, "Calmer Distant Textures",
         "Keeps the ground and walls far away from shimmering as the camera moves. Up close nothing changes.");
+    graphics.add_enum_option(texture_enhancement_id, "Texture Enhancement",
+        "Redraws the game's own textures at four times their resolution. Texture packs come first where they have one.<br/><br/>"
+        "<b>Smooth</b>: clear lines, and no blocks or steps.<br/>"
+        "<b>xBR</b>: harder shapes, like a cartoon.",
+        texture_enhancement_options, 0);
+    graphics.add_bool_option(pixel_lighting_id, "Per-Pixel Lighting",
+        "Lights every pixel instead of only the corners of each triangle, so round things look rounder.");
     graphics.add_enum_option(ambient_occlusion_id, "Ambient Occlusion",
         "Soft shadows in corners and where things meet the ground.", bloom_options, 0);
     graphics.add_enum_option(glow_id, "Glow",
@@ -238,9 +253,9 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         options::wm_option, options::res_option, auto_resolution_id, options::ds_option, options::ar_option, options::hr_option,
         options::rr_option, options::rr_manual_value, show_fps_id, field_of_view_id, terrain_distance_id, object_distance_id,
         // How clean the picture is.
-        options::msaa_option, edge_smoothing_id, texture_filtering_id, calm_textures_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
+        options::msaa_option, edge_smoothing_id, texture_filtering_id, texture_enhancement_id, calm_textures_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
         // How it looks.
-        color_look_id, ambient_occlusion_id, glow_id, bloom_id, vignette_id, screen_filter_id, brightness_id, contrast_id, gamma_id, saturation_id,
+        color_look_id, pixel_lighting_id, ambient_occlusion_id, glow_id, bloom_id, vignette_id, screen_filter_id, brightness_id, contrast_id, gamma_id, saturation_id,
         // What draws it.
         options::api_option, options::hpfb_option, "gpu_driver",
         "frame_generation", "lsfg_multiplier", "lsfg_quality",
@@ -329,6 +344,8 @@ void bmh::config::apply_frame_options() {
     RT64::setPictureSettings(picture);
     static constexpr float occlusion[3] = { 0.0f, 2.4f, 4.8f };
     RT64::setAmbientOcclusion(occlusion[std::min(enum_value(ambient_occlusion_id), 2u)]);
+    RT64::setTextureEnhancement(static_cast<RT64::TextureEnhancement>(std::min(enum_value(texture_enhancement_id), 2u)));
+    RT64::setPixelLighting(std::get<bool>(recompui::config::get_graphics_config().get_option_value(pixel_lighting_id)));
     RT64::setCalmTextures(std::get<bool>(recompui::config::get_graphics_config().get_option_value(calm_textures_id)));
     RT64::setAutomaticResolution(std::get<bool>(recompui::config::get_graphics_config().get_option_value(auto_resolution_id)));
     RT64::setSmoothTextures(enum_value(texture_filtering_id) == 1);

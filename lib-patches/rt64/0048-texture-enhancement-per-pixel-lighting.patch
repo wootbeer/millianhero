@@ -1,0 +1,1494 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6ec79ad..c429d54 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -572,6 +572,7 @@ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/R
+ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor8XPS.hlsl" "-D SAMPLES_8X")
+ build_pixel_shader(  rt64 "src/shaders/TextureCopyPS.hlsl")
+ build_compute_shader(rt64 "src/shaders/TextureDecodeCS.hlsl")
++build_compute_shader(rt64 "src/shaders/TextureEnhanceCS.hlsl")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples2XPS.hlsl" "-D SAMPLES_2X")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples4XPS.hlsl" "-D SAMPLES_4X")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples8XPS.hlsl" "-D SAMPLES_8X")
+diff --git a/src/hle/rt64_workload.cpp b/src/hle/rt64_workload.cpp
+index 1a44cd6..4332fa3 100644
+--- a/src/hle/rt64_workload.cpp
++++ b/src/hle/rt64_workload.cpp
+@@ -243,6 +243,7 @@ namespace RT64 {
+         updateOutputBuffer(worker, outputBuffers.screenPosBuffer, vertexCount * sizeof(float) * 4, RenderBufferFlag::VERTEX);
+         updateOutputBuffer(worker, outputBuffers.genTexCoordBuffer, vertexCount * sizeof(float) * 2, RenderBufferFlag::VERTEX);
+         updateOutputBuffer(worker, outputBuffers.shadedColBuffer, vertexCount * sizeof(float) * 4, RenderBufferFlag::VERTEX);
++        updateOutputBuffer(worker, outputBuffers.shadeNormBuffer, std::max(vertexCount, 1U) * sizeof(float) * 4);
+         updateOutputBuffer(worker, outputBuffers.worldPosBuffer, vertexCount * sizeof(float) * 4, rtInputFlag);
+         updateOutputBuffer(worker, outputBuffers.worldNormBuffer, vertexCount * sizeof(float) * 4);
+         updateOutputBuffer(worker, outputBuffers.worldVelBuffer, vertexCount * sizeof(float) * 4);
+diff --git a/src/hle/rt64_workload.h b/src/hle/rt64_workload.h
+index e58ef84..e629c1a 100644
+--- a/src/hle/rt64_workload.h
++++ b/src/hle/rt64_workload.h
+@@ -177,6 +177,7 @@ namespace RT64 {
+         ComputedBuffer screenPosBuffer;
+         ComputedBuffer genTexCoordBuffer;
+         ComputedBuffer shadedColBuffer;
++        ComputedBuffer shadeNormBuffer; // As many vertices as shadedColBuffer.
+         ComputedBuffer worldPosBuffer;
+         ComputedBuffer worldNormBuffer;
+         ComputedBuffer worldVelBuffer;
+diff --git a/src/render/rt64_descriptor_sets.h b/src/render/rt64_descriptor_sets.h
+index f009f9e..e1bb9ca 100644
+--- a/src/render/rt64_descriptor_sets.h
++++ b/src/render/rt64_descriptor_sets.h
+@@ -603,6 +603,7 @@ namespace RT64 {
+         uint32_t dstPos;
+         uint32_t dstTc;
+         uint32_t dstCol;
++        uint32_t dstShadeNorm;
+ 
+         RSPProcessDescriptorSet(RenderDevice *device = nullptr) {
+             builder.begin();
+@@ -627,6 +628,7 @@ namespace RT64 {
+             dstPos = builder.addReadWriteStructuredBuffer(19);
+             dstTc = builder.addReadWriteStructuredBuffer(20);
+             dstCol = builder.addReadWriteStructuredBuffer(21);
++            dstShadeNorm = builder.addReadWriteStructuredBuffer(22);
+             builder.end();
+ 
+             if (device != nullptr) {
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+index b8d3539..d78e392 100644
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -3,6 +3,7 @@
+ //
+ 
+ #include "rt64_framebuffer_renderer.h"
++#include "rt64_screen_filter.h"
+ 
+ #include "../include/rt64_extended_gbi.h"
+ 
+@@ -221,6 +222,12 @@ namespace RT64 {
+         const std::unique_lock<std::mutex> textureMapLock(textureCache->textureMapMutex);
+         textureCacheVersions = textureCache->textureMap.versions;
+         textureCacheTextures = textureCache->textureMap.textures;
++        for (size_t i = 0; i < textureCacheTextures.size(); i++) {
++            if (Texture *enhanced = textureCache->textureMap.getEnhanced(uint32_t(i))) {
++                textureCacheTextures[i] = enhanced;
++            }
++        }
++
+         textureCacheTextureReplacements = textureCache->textureMap.textureReplacements;
+         textureCacheFreeSpaces = textureCache->textureMap.freeSpaces;
+         textureCacheSize = static_cast<uint32_t>(textureCacheTextures.size());
+@@ -257,6 +264,7 @@ namespace RT64 {
+                     gpuTile.flags.fromCopy = true;
+                     gpuTile.flags.rawTMEM = false;
+                     gpuTile.flags.hasMipmaps = false;
++                    gpuTile.flags.enhanced = false;
+                 }
+             }
+             else {
+@@ -265,7 +273,8 @@ namespace RT64 {
+                 bool textureReplaced = false;
+                 bool hasMipmaps = false;
+                 bool shiftedByHalf = false;
+-                textureCache->useTexture(callTile.tmemHashOrID, submissionFrame, textureIndex, gpuTile.tcScale, gpuTile.textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf);
++                bool enhanced = false;
++                textureCache->useTexture(callTile.tmemHashOrID, submissionFrame, textureIndex, gpuTile.tcScale, gpuTile.textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf, enhanced);
+ 
+                 // Describe the GPU tile for a regular texture.
+                 gpuTile.ulScale.x = gpuTile.tcScale.x;
+@@ -274,7 +283,8 @@ namespace RT64 {
+                 gpuTile.texelMask = { UINT_MAX, UINT_MAX };
+                 gpuTile.textureIndex = textureIndex;
+                 gpuTile.flags.alphaIsCvg = false;
+-                gpuTile.flags.highRes = textureReplaced;
++                gpuTile.flags.highRes = textureReplaced || enhanced;
++                gpuTile.flags.enhanced = enhanced;
+                 gpuTile.flags.fromCopy = false;
+                 gpuTile.flags.rawTMEM = !textureReplaced && callTile.rawTMEM;
+                 gpuTile.flags.hasMipmaps = hasMipmaps;
+@@ -379,6 +389,12 @@ namespace RT64 {
+ #   endif
+ 
+         descCommonSet->setBuffer(descCommonSet->FrParams, frameParamsBuffer.get(), sizeof(interop::FrameParams));
++        if (!raytracingEnabled) {
++            // For lighting per pixel.
++            descCommonSet->setBuffer(descCommonSet->normBuffer, outputBuffers->shadeNormBuffer.buffer.get(), outputBuffers->shadeNormBuffer.allocatedSize);
++            descCommonSet->setBuffer(descCommonSet->RSPLightVector, drawBuffers->rspLightsBuffer.get(), drawBuffers->rspLightsBuffer.allocatedSize, RenderBufferStructuredView(sizeof(interop::RSPLight)));
++        }
++
+         descCommonSet->setBuffer(descCommonSet->instanceRenderIndices, renderIndicesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderIndices)));
+         descCommonSet->setBuffer(descCommonSet->instanceRDPParams, drawBuffers->rdpParamsBuffer.get(), RenderBufferStructuredView(sizeof(interop::RDPParams)));
+         descCommonSet->setBuffer(descCommonSet->RDPTiles, drawBuffers->rdpTilesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RDPTile)));
+@@ -1458,7 +1474,8 @@ namespace RT64 {
+         const bool adjustRatio = (abs((scissorRatio / p.aspectRatioSource) - 1.0f) < SimilarityPercentage);
+         const float aspectRatioScale = adjustRatio ? (p.aspectRatioTarget / p.aspectRatioSource) : 1.0f;
+         InstanceDrawCall instanceDrawCall;
+-        interop::RenderIndices renderIndices;
++        const bool pixelLighting = getPixelLighting();
++        interop::RenderIndices renderIndices = {};
+         uint32_t globalCallIndex = 0;
+         const float wideWidth = p.fbWidth * p.resolutionScale.x;
+         const float originalWidth = p.fbWidth * p.resolutionScale.y;
+@@ -1554,6 +1571,7 @@ namespace RT64 {
+                 renderIndices.rdpTileIndex = call.callDesc.tileIndex;
+                 renderIndices.rdpTileCount = call.callDesc.tileCount;
+                 renderIndices.highlightColor = call.debuggerDesc.highlightColor;
++                renderIndices.pixelLighting = (pixelLighting && !call.shaderDesc.flags.rect && (proj.type != Projection::Type::Triangle)) ? 1 : 0;
+                 renderIndicesVector.push_back(renderIndices);
+ 
+                 uint32_t cycleType = call.callDesc.otherMode.cycleType();
+diff --git a/src/render/rt64_raster_shader.cpp b/src/render/rt64_raster_shader.cpp
+index 7249df9..280ef50 100644
+--- a/src/render/rt64_raster_shader.cpp
++++ b/src/render/rt64_raster_shader.cpp
+@@ -257,15 +257,18 @@ namespace RT64 {
+         vss << std::string_view(RenderParamsText, sizeof(RenderParamsText));
+         vss << "RenderParams getRenderParams() {" + renderParamsCode + "; return rp; }";
+         vss <<
+-            "void RasterVS(const RenderParams, in float4, in float2, in float4, out float4, out float2, out float4, out float4);"
++            "void RasterVS(const RenderParams, in float4, in float2, in float4, in uint, out float4, out float2, out float4, out float4, out float4, out uint);"
+             "[shader(\"vertex\")]"
+             "void VSMain("
+             "   in float4 iPosition : POSITION,"
+             "   in float2 iUV : TEXCOORD,"
+             "   in float4 iColor : COLOR,"
++            "   in uint iVertexIndex : SV_VertexID,"
+             "   out float4 oPosition : SV_POSITION,"
+             "   out float2 oUV : TEXCOORD,"
+-            "   out float4 oSmoothColor : COLOR0";
++            "   out float4 oSmoothColor : COLOR0,"
++            "   out float4 oShadeNormal : TEXCOORD1,"
++            "   nointerpolation out uint oShadeLights : TEXCOORD2";
+ 
+         if (!desc.flags.smoothShade) {
+             vss << ", out float4 oFlatColor : COLOR1) {";
+@@ -275,7 +278,7 @@ namespace RT64 {
+         }
+ 
+         vss <<
+-            "   RasterVS(getRenderParams(), iPosition, iUV, iColor, oPosition, oUV, oSmoothColor, oFlatColor);"
++            "   RasterVS(getRenderParams(), iPosition, iUV, iColor, iVertexIndex, oPosition, oUV, oSmoothColor, oFlatColor, oShadeNormal, oShadeLights);"
+             "}";
+ 
+         // Generate pixel shader.
+@@ -283,12 +286,14 @@ namespace RT64 {
+         pss << std::string_view(RenderParamsText, sizeof(RenderParamsText));
+         pss << "RenderParams getRenderParams() {" + renderParamsCode + "; return rp; }";
+         pss <<
+-            "bool RasterPS(const RenderParams, float4, float2, float4, float4, bool, out float4, out float4);"
++            "bool RasterPS(const RenderParams, float4, float2, float4, float4, float4, uint, bool, out float4, out float4);"
+             "[shader(\"pixel\")]"
+             "void PSMain("
+             "  in float4 vertexPosition : SV_POSITION"
+             ", in float2 vertexUV : TEXCOORD"
+-            ", in float4 vertexSmoothColor : COLOR0";
++            ", in float4 vertexSmoothColor : COLOR0"
++            ", in float4 vertexShadeNormal : TEXCOORD1"
++            ", nointerpolation in uint vertexShadeLights : TEXCOORD2";
+ 
+         if (!desc.flags.smoothShade) {
+             pss << ", nointerpolation in float4 vertexFlatColor : COLOR1";
+@@ -306,7 +311,7 @@ namespace RT64 {
+         pss <<
+             "   float4 resultColor;"
+             "   float4 resultAlpha;"
+-            "   if (!RasterPS(getRenderParams(), vertexPosition, vertexUV, vertexSmoothColor, vertexFlatColor, false, resultColor, resultAlpha)) discard;"
++            "   if (!RasterPS(getRenderParams(), vertexPosition, vertexUV, vertexSmoothColor, vertexFlatColor, vertexShadeNormal, vertexShadeLights, false, resultColor, resultAlpha)) discard;"
+             "   pixelColor = resultColor;"
+             "   pixelAlpha = resultAlpha;"
+             "}";
+diff --git a/src/render/rt64_rsp_processor.cpp b/src/render/rt64_rsp_processor.cpp
+index 5687b81..bec499b 100644
+--- a/src/render/rt64_rsp_processor.cpp
++++ b/src/render/rt64_rsp_processor.cpp
+@@ -47,6 +47,7 @@ namespace RT64 {
+         processSet->setBuffer(processSet->dstPos, p.outputBuffers->screenPosBuffer.buffer.get(), RenderBufferStructuredView(sizeof(float) * 4));
+         processSet->setBuffer(processSet->dstTc, p.outputBuffers->genTexCoordBuffer.buffer.get(), RenderBufferStructuredView(sizeof(float) * 2));
+         processSet->setBuffer(processSet->dstCol, p.outputBuffers->shadedColBuffer.buffer.get(), RenderBufferStructuredView(sizeof(float) * 4));
++        processSet->setBuffer(processSet->dstShadeNorm, p.outputBuffers->shadeNormBuffer.buffer.get(), RenderBufferStructuredView(sizeof(float) * 4));
+ 
+         const uint32_t modifyCount = drawData.modifyCount();
+         modifyCB.modifyCount = modifyCount;
+@@ -61,13 +62,15 @@ namespace RT64 {
+             RenderBufferBarrier beforeBarriers[] = {
+                 RenderBufferBarrier(outputBuffers->screenPosBuffer.buffer.get(), RenderBufferAccess::WRITE),
+                 RenderBufferBarrier(outputBuffers->genTexCoordBuffer.buffer.get(), RenderBufferAccess::WRITE),
+-                RenderBufferBarrier(outputBuffers->shadedColBuffer.buffer.get(), RenderBufferAccess::WRITE)
++                RenderBufferBarrier(outputBuffers->shadedColBuffer.buffer.get(), RenderBufferAccess::WRITE),
++                RenderBufferBarrier(outputBuffers->shadeNormBuffer.buffer.get(), RenderBufferAccess::WRITE)
+             };
+ 
+             RenderBufferBarrier afterBarriers[] = {
+                 RenderBufferBarrier(outputBuffers->screenPosBuffer.buffer.get(), RenderBufferAccess::READ),
+                 RenderBufferBarrier(outputBuffers->genTexCoordBuffer.buffer.get(), RenderBufferAccess::READ),
+-                RenderBufferBarrier(outputBuffers->shadedColBuffer.buffer.get(), RenderBufferAccess::READ)
++                RenderBufferBarrier(outputBuffers->shadedColBuffer.buffer.get(), RenderBufferAccess::READ),
++                RenderBufferBarrier(outputBuffers->shadeNormBuffer.buffer.get(), RenderBufferAccess::READ)
+             };
+ 
+             const int dispatchCount = (processCB.vertexCount + ThreadGroupSize - 1) / ThreadGroupSize;
+diff --git a/src/render/rt64_screen_filter.h b/src/render/rt64_screen_filter.h
+index 43bf39c..fd3cd54 100644
+--- a/src/render/rt64_screen_filter.h
++++ b/src/render/rt64_screen_filter.h
+@@ -103,6 +103,23 @@ namespace RT64 {
+     void setCalmTextures(bool calm);
+     bool getCalmTextures();
+ 
++    // Whether each pixel is lit, instead of the corners of triangles only
++    // (shaders/PixelLighting.hlsli). Safe to set from any thread.
++    void setPixelLighting(bool enabled);
++    bool getPixelLighting();
++
++    // Redraws the game's own textures at four times their resolution
++    // (shaders/TextureEnhanceCS.hlsl). It takes over as each one is ready. Safe
++    // to set from any thread.
++    enum class TextureEnhancement : uint32_t {
++        Off = 0,
++        Smooth = 1, // along the lines in them
++        XBR = 2, // like cartoons, with clean shapes
++    };
++
++    void setTextureEnhancement(TextureEnhancement enhancement);
++    TextureEnhancement getTextureEnhancement();
++
+     // Whether UserConfiguration's WindowIntegerScale resolution goes down while
+     // frames take too long to draw, and up again when there's time. Safe to set
+     // from any thread.
+diff --git a/src/render/rt64_shader_library.cpp b/src/render/rt64_shader_library.cpp
+index 0573bea..6dd710b 100644
+--- a/src/render/rt64_shader_library.cpp
++++ b/src/render/rt64_shader_library.cpp
+@@ -58,6 +58,7 @@
+ #include "shaders/RtCopyDepthToColor8XPS.hlsl.spirv.h"
+ #include "shaders/TextureCopyPS.hlsl.spirv.h"
+ #include "shaders/TextureDecodeCS.hlsl.spirv.h"
++#include "shaders/TextureEnhanceCS.hlsl.spirv.h"
+ #include "shaders/TextureResolveSamples2XPS.hlsl.spirv.h"
+ #include "shaders/TextureResolveSamples4XPS.hlsl.spirv.h"
+ #include "shaders/TextureResolveSamples8XPS.hlsl.spirv.h"
+@@ -114,6 +115,7 @@
+ #   include "shaders/RtCopyDepthToColor8XPS.hlsl.dxil.h"
+ #   include "shaders/TextureCopyPS.hlsl.dxil.h"
+ #   include "shaders/TextureDecodeCS.hlsl.dxil.h"
++#   include "shaders/TextureEnhanceCS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples2XPS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples4XPS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples8XPS.hlsl.dxil.h"
+@@ -169,6 +171,7 @@
+ #   include "shaders/RtCopyDepthToColor8XPS.hlsl.metal.h"
+ #   include "shaders/TextureCopyPS.hlsl.metal.h"
+ #   include "shaders/TextureDecodeCS.hlsl.metal.h"
++#   include "shaders/TextureEnhanceCS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples2XPS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples4XPS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples8XPS.hlsl.metal.h"
+@@ -742,6 +745,21 @@ namespace RT64 {
+             logIfFailed("textureDecode", textureDecode.pipeline.get());
+         }
+ 
++        // Texture Enhance.
++        {
++            TextureDecodeDescriptorSet descriptorSet;
++            layoutBuilder.begin();
++            layoutBuilder.addPushConstant(0, 0, sizeof(uint32_t) * 4, RenderShaderStageFlag::COMPUTE);
++            layoutBuilder.addDescriptorSet(descriptorSet);
++            layoutBuilder.end();
++            textureEnhance.pipelineLayout = layoutBuilder.create(device);
++
++            std::unique_ptr<RenderShader> computeShader = device->createShader(CREATE_SHADER_INPUTS(TextureEnhanceCSBlobDXIL, TextureEnhanceCSBlobSPIRV, TextureEnhanceCSBlobMSL, "CSMain", shaderFormat));
++            RenderComputePipelineDesc pipelineDesc(textureEnhance.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
++            textureEnhance.pipeline = device->createComputePipeline(pipelineDesc);
++            logIfFailed("textureEnhance", textureEnhance.pipeline.get());
++        }
++
+         // Video Interface.
+         {
+             std::unique_ptr<RenderShader> regularShader = device->createShader(CREATE_SHADER_INPUTS(VideoInterfacePSRegularBlobDXIL, VideoInterfacePSRegularBlobSPIRV, VideoInterfacePSRegularBlobMSL, "PSMain", shaderFormat));
+diff --git a/src/render/rt64_shader_library.h b/src/render/rt64_shader_library.h
+index ae20200..cef5cac 100644
+--- a/src/render/rt64_shader_library.h
++++ b/src/render/rt64_shader_library.h
+@@ -57,6 +57,7 @@ namespace RT64 {
+         ShaderRecord sceneOcclusion;
+         ShaderRecord smaa[3];
+         ShaderRecord textureDecode;
++        ShaderRecord textureEnhance;
+         ShaderRecord textureCopy;
+         ShaderRecord textureResolve;
+         ShaderRecord videoInterfaceLinear;
+diff --git a/src/render/rt64_texture.h b/src/render/rt64_texture.h
+index 95618bc..9ad7f5e 100644
+--- a/src/render/rt64_texture.h
++++ b/src/render/rt64_texture.h
+@@ -21,5 +21,7 @@ namespace RT64 {
+         uint64_t memorySize = 0;
+         std::vector<uint8_t> bytesTMEM;
+         bool decodeTMEM = false;
++        std::unique_ptr<Texture> enhanced; // At four times the resolution, for getTextureEnhancement().
++        uint32_t enhancement = 0; // The kind enhanced is, RT64::TextureEnhancement.
+     };
+ };
+diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
+index 0b6d8e2..cbcd16c 100644
+--- a/src/render/rt64_texture_cache.cpp
++++ b/src/render/rt64_texture_cache.cpp
+@@ -245,6 +245,7 @@ namespace RT64 {
+     TextureMap::TextureMap() {
+         globalVersion = 0;
+         replacementMapEnabled = true;
++        enhancement = 0;
+     }
+ 
+     TextureMap::~TextureMap() {
+@@ -270,6 +271,18 @@ namespace RT64 {
+         globalVersion++;
+     }
+ 
++    // How many times larger enhanced textures are, in each direction (TextureEnhanceCS).
++    static const uint32_t EnhancementScale = 4;
++
++    static uint32_t enhancedMipmapCount(uint32_t width, uint32_t height) {
++        uint32_t count = 1;
++        while ((count < 7) && ((std::min(width, height) * EnhancementScale) >> count) >= 2) {
++            count++;
++        }
++
++        return count;
++    }
++
+     // How many sizes of a decoded texture are kept: itself and up to four, each half the one before, for when it's
+     // seen from far away (getCalmTextures()).
+     static uint32_t decodedMipmapCount(uint32_t width, uint32_t height) {
+@@ -355,10 +368,11 @@ namespace RT64 {
+         }
+     }
+ 
+-    bool TextureMap::use(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf) {
++    bool TextureMap::use(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf, bool &enhanced) {
+         textureScale = IdentityScale;
+         hasMipmaps = false;
+         shiftedByHalf = false;
++        enhanced = false;
+ 
+         // Find the matching texture index in the hash map.
+         const auto it = hashMap.find(hash);
+@@ -376,6 +390,12 @@ namespace RT64 {
+             hasMipmaps = (textureReplacements[textureIndex]->mipmaps > 1);
+             shiftedByHalf = textureReplacementShiftedByHalf[textureIndex];
+         }
++        else if (const Texture *enhancedTexture = getEnhanced(textureIndex)) {
++            textureScale = { float(EnhancementScale), float(EnhancementScale) };
++            textureDimensions = interop::float3(float(enhancedTexture->width), float(enhancedTexture->height), float(enhancedTexture->mipmaps));
++            hasMipmaps = (enhancedTexture->mipmaps > 1);
++            enhanced = true;
++        }
+         else {
+             textureDimensions = cachedTextureDimensions[textureIndex];
+             hasMipmaps = (float(textureDimensions.z) > 1.0f) && getCalmTextures();
+@@ -448,6 +468,13 @@ namespace RT64 {
+         return textures[index];
+     }
+ 
++    // The enhanced version of a texture, if there is one and it's to be used.
++    Texture *TextureMap::getEnhanced(uint32_t index) const {
++        const Texture *texture = textures[index];
++        const bool useEnhanced = (enhancement != 0) && (texture != nullptr) && (texture->enhanced != nullptr) && (texture->enhancement == enhancement);
++        return useEnhanced ? texture->enhanced.get() : nullptr;
++    }
++
+     size_t TextureMap::getMaxIndex() const {
+         return textures.size();
+     }
+@@ -569,6 +596,7 @@ namespace RT64 {
+         }
+         
+         descriptorSets.clear();
++        enhanceDescriptorSets.clear();
+         tmemUploadResources.clear();
+         replacementUploadResources.clear();
+         uploadResourcePool.reset(nullptr);
+@@ -1062,6 +1090,119 @@ namespace RT64 {
+         }
+     }
+ 
++    // Records drawing a texture's enhanced version. The texture must be ready for reading, and the views kept until it's done.
++    std::unique_ptr<Texture> TextureCache::enhanceTexture(RenderCommandList *commandList, const Texture *texture, uint32_t enhancement, size_t &setIndex, std::vector<std::unique_ptr<RenderTextureView>> &views) {
++        std::unique_ptr<Texture> enhanced = std::make_unique<Texture>();
++        enhanced->creationFrame = texture->creationFrame;
++        enhanced->format = texture->format;
++        enhanced->width = texture->width * EnhancementScale;
++        enhanced->height = texture->height * EnhancementScale;
++        enhanced->mipmaps = enhancedMipmapCount(texture->width, texture->height);
++        enhanced->texture = directWorker->device->createTexture(RenderTextureDesc::Texture2D(enhanced->width, enhanced->height, enhanced->mipmaps, enhanced->format, RenderTextureFlag::STORAGE | RenderTextureFlag::UNORDERED_ACCESS));
++        enhanced->texture->setName("Texture Cache Enhanced");
++
++        const ShaderRecord &shader = shaderLibrary->textureEnhance;
++        commandList->barriers(RenderBarrierStage::GRAPHICS_AND_COMPUTE, RenderTextureBarrier(enhanced->texture.get(), RenderTextureLayout::GENERAL));
++        commandList->setPipeline(shader.pipeline.get());
++        commandList->setComputePipelineLayout(shader.pipelineLayout.get());
++
++        interop::TextureEnhanceCB enhanceCB;
++        enhanceCB.Resolution.x = texture->width;
++        enhanceCB.Resolution.y = texture->height;
++        enhanceCB.enhancement = enhancement;
++
++        const uint32_t ThreadGroupSize = 8;
++        for (uint32_t level = 0; level < enhanced->mipmaps; level++) {
++            RenderTextureViewDesc viewDesc = RenderTextureViewDesc::Texture2D(enhanced->format);
++            viewDesc.mipLevels = 1;
++            viewDesc.mipSlice = level;
++            views.emplace_back(enhanced->texture->createTextureView(viewDesc));
++
++            if (setIndex >= enhanceDescriptorSets.size()) {
++                enhanceDescriptorSets.emplace_back(std::make_unique<TextureDecodeDescriptorSet>(directWorker->device));
++            }
++
++            TextureDecodeDescriptorSet *descSet = enhanceDescriptorSets[setIndex++].get();
++            descSet->setTexture(descSet->TMEM, texture->texture.get(), RenderTextureLayout::SHADER_READ);
++            descSet->setTexture(descSet->RGBA32, enhanced->texture.get(), RenderTextureLayout::GENERAL, views.back().get());
++
++            enhanceCB.level = level;
++            commandList->setComputePushConstants(0, &enhanceCB);
++            commandList->setComputeDescriptorSet(descSet->get(), 0);
++            commandList->dispatch((std::max(enhanced->width >> level, 1U) + ThreadGroupSize - 1) / ThreadGroupSize, (std::max(enhanced->height >> level, 1U) + ThreadGroupSize - 1) / ThreadGroupSize, 1);
++        }
++
++        commandList->barriers(RenderBarrierStage::GRAPHICS_AND_COMPUTE, RenderTextureBarrier(enhanced->texture.get(), RenderTextureLayout::SHADER_READ));
++        return enhanced;
++    }
++
++    // On the upload thread: when the setting changed, enhances the textures already there.
++    void TextureCache::updateEnhancement() {
++        const uint32_t enhancement = uint32_t(getTextureEnhancement());
++        std::vector<uint32_t> indices;
++        std::vector<Texture *> textures;
++        {
++            std::unique_lock lock(textureMapMutex);
++            if (enhancement == textureMap.enhancement) {
++                return;
++            }
++
++            // The game's textures are used until the new ones are ready.
++            textureMap.enhancement = enhancement;
++            textureMap.globalVersion++;
++            for (uint32_t i = 0; i < textureMap.textures.size(); i++) {
++                Texture *texture = textureMap.textures[i];
++                if ((texture == nullptr) || !texture->decodeTMEM || (texture->texture == nullptr)) {
++                    continue;
++                }
++
++                textureMap.versions[i]++;
++                if ((enhancement != 0) && ((texture->enhanced == nullptr) || (texture->enhancement != enhancement))) {
++                    // Frames being drawn can still use the old one.
++                    if (texture->enhanced != nullptr) {
++                        textureMap.evictedTextures.emplace_back(texture->enhanced.release());
++                    }
++
++                    indices.emplace_back(i);
++                    textures.emplace_back(texture);
++                }
++            }
++
++            // None of them are deleted until this is done.
++            lockCounter++;
++        }
++
++        // A few at a time, to leave room for the game's own work.
++        const size_t BatchSize = 16;
++        for (size_t start = 0; start < textures.size(); start += BatchSize) {
++            const size_t end = std::min(start + BatchSize, textures.size());
++            std::vector<std::unique_ptr<Texture>> results(end - start);
++            std::vector<std::unique_ptr<RenderTextureView>> views;
++            size_t setIndex = 0;
++            directWorker->commandList->begin();
++            for (size_t i = start; i < end; i++) {
++                results[i - start] = enhanceTexture(directWorker->commandList.get(), textures[i], enhancement, setIndex, views);
++            }
++
++            directWorker->commandList->end();
++            directWorker->execute();
++            directWorker->wait();
++
++            std::unique_lock lock(textureMapMutex);
++            for (size_t i = start; i < end; i++) {
++                textures[i]->enhanced = std::move(results[i - start]);
++                textures[i]->enhancement = enhancement;
++                if (textureMap.textures[indices[i]] == textures[i]) {
++                    textureMap.versions[indices[i]]++;
++                }
++            }
++
++            textureMap.globalVersion++;
++        }
++
++        decrementLock();
++    }
++
+     void TextureCache::uploadThreadLoop() {
+         Thread::setCurrentThreadName("RT64 Texture");
+ 
+@@ -1089,7 +1230,7 @@ namespace RT64 {
+             {
+                 std::unique_lock queueLock(uploadQueueMutex);
+                 uploadQueueChanged.wait(queueLock, [this]() {
+-                    return !uploadThreadRunning || !uploadQueue.empty() || !resolvedPathQueue.empty() || !streamResultQueue.empty();
++                    return !uploadThreadRunning || !uploadQueue.empty() || !resolvedPathQueue.empty() || !streamResultQueue.empty() || (uint32_t(getTextureEnhancement()) != textureMap.enhancement);
+                 });
+ 
+                 if (!uploadQueue.empty()) {
+@@ -1107,6 +1248,8 @@ namespace RT64 {
+                 }
+             }
+             
++            updateEnhancement();
++
+             if (!streamResultQueueCopy.empty()) {
+                 {
+                     // Add the textures to the replacement pool as a loaded texture.
+@@ -1347,6 +1490,19 @@ namespace RT64 {
+                     directWorker->commandList->barriers(RenderBarrierStage::GRAPHICS_AND_COMPUTE, afterDecodeBarriers);
+                 }
+ 
++                // Enhance the new textures right away, so that they never show without it.
++                size_t enhanceSetIndex = 0;
++                std::vector<std::unique_ptr<RenderTextureView>> enhanceViews;
++                if (textureMap.enhancement != 0) {
++                    for (size_t i = 0; i < queueSize; i++) {
++                        if (queueCopy[i].decodeTMEM) {
++                            Texture *texture = textureMapAdditions[i].texture;
++                            texture->enhanced = enhanceTexture(directWorker->commandList.get(), texture, textureMap.enhancement, enhanceSetIndex, enhanceViews);
++                            texture->enhancement = textureMap.enhancement;
++                        }
++                    }
++                }
++
+                 // Execute the direct worker but make it wait for the copy worker to finish first.
+                 const RenderCommandList *directCommandList = directWorker->commandList.get();
+                 directWorker->commandList->end();
+@@ -1438,9 +1594,9 @@ namespace RT64 {
+         }
+     }
+ 
+-    bool TextureCache::useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf) {
++    bool TextureCache::useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf, bool &enhanced) {
+         std::unique_lock lock(textureMapMutex);
+-        return textureMap.use(hash, submissionFrame, textureIndex, textureScale, textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf);
++        return textureMap.use(hash, submissionFrame, textureIndex, textureScale, textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf, enhanced);
+     }
+ 
+     bool TextureCache::useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex) {
+@@ -1449,7 +1605,8 @@ namespace RT64 {
+         bool textureReplaced;
+         bool hasMipmaps;
+         bool shiftedByHalf;
+-        return useTexture(hash, submissionFrame, textureIndex, textureScale, textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf);
++        bool enhanced;
++        return useTexture(hash, submissionFrame, textureIndex, textureScale, textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf, enhanced);
+     }
+     
+     bool TextureCache::addReplacement(uint64_t hash, const std::string &relativePath, ReplacementShift shift) {
+@@ -1943,6 +2100,12 @@ namespace RT64 {
+ 
+     bool TextureCache::evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes) {
+         std::unique_lock lock(textureMapMutex);
++
++        // This is called for every frame: have the upload thread look at a changed setting.
++        if (uint32_t(getTextureEnhancement()) != textureMap.enhancement) {
++            uploadQueueChanged.notify_all();
++        }
++
+         return textureMap.evict(submissionFrame, evictedHashes);
+     }
+ 
+diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
+index d4479ab..5de7c5d 100644
+--- a/src/render/rt64_texture_cache.h
++++ b/src/render/rt64_texture_cache.h
+@@ -34,6 +34,12 @@ namespace interop {
+         uint palette;
+         uint level;
+     };
++
++    struct alignas(16) TextureEnhanceCB {
++        uint2 Resolution;
++        uint level;
++        uint enhancement;
++    };
+ };
+ 
+ namespace RT64 {
+@@ -141,17 +147,19 @@ namespace RT64 {
+         std::vector<Texture *> evictedTextures;
+         ReplacementMap replacementMap;
+         bool replacementMapEnabled;
++        uint32_t enhancement; // The one in use, RT64::TextureEnhancement.
+ 
+         TextureMap();
+         ~TextureMap();
+         void clearReplacements();
+         void add(uint64_t hash, uint64_t creationFrame, Texture *texture);
+         void replace(uint64_t hash, Texture *texture, bool shiftedByHalf, bool referenceCounted);
+-        bool use(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf);
++        bool use(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf, bool &enhanced);
+         bool evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes);
+         void incrementLock();
+         void decrementLock();
+         Texture *get(uint32_t index) const;
++        Texture *getEnhanced(uint32_t index) const;
+         size_t getMaxIndex() const;
+     };
+ 
+@@ -209,6 +217,7 @@ namespace RT64 {
+         std::vector<std::unique_ptr<RenderBuffer>> tmemUploadResources;
+         std::vector<std::unique_ptr<RenderBuffer>> replacementUploadResources;
+         std::vector<std::unique_ptr<TextureDecodeDescriptorSet>> descriptorSets;
++        std::vector<std::unique_ptr<TextureDecodeDescriptorSet>> enhanceDescriptorSets;
+         std::mutex uploadQueueMutex;
+         std::condition_variable uploadQueueChanged;
+         std::condition_variable uploadQueueFinished;
+@@ -238,10 +247,12 @@ namespace RT64 {
+         TextureCache(RenderWorker *directWorker, RenderWorker *copyWorker, uint32_t threadCount, const ShaderLibrary *shaderLibrary);
+         ~TextureCache();
+         void uploadThreadLoop();
++        std::unique_ptr<Texture> enhanceTexture(RenderCommandList *commandList, const Texture *texture, uint32_t enhancement, size_t &setIndex, std::vector<std::unique_ptr<RenderTextureView>> &views);
++        void updateEnhancement();
+         void queueGPUUploadTMEM(uint64_t hash, uint64_t creationFrame, const uint8_t *bytes, int bytesCount, int width, int height, uint32_t tlut, const LoadTile &loadTile, bool decodeTMEM, const std::string &riceKey = std::string());
+         void waitForGPUUploads();
+         void addResolvedPaths(uint64_t hash, uint32_t width, uint32_t height, uint32_t tlut, const LoadTile &loadTile, const std::vector<uint8_t> &bytesTMEM, bool decodeTMEM, std::vector<ReplacementResolvedPath> &resolvedPaths, uint64_t exclusiveDbHash = 0);
+-        bool useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf);
++        bool useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf, bool &enhanced);
+         bool useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex);
+         bool addReplacement(uint64_t hash, const std::string &relativePath, ReplacementShift shift);
+         bool hasReplacement(uint64_t hash);
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index d781e2f..b8623cd 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -110,6 +110,25 @@ namespace RT64 {
+         return glowLights;
+     }
+ 
++    static std::atomic<bool> pixelLighting{ false };
++    static std::atomic<TextureEnhancement> textureEnhancement{ TextureEnhancement::Off };
++
++    void setPixelLighting(bool enabled) {
++        pixelLighting.store(enabled, std::memory_order_relaxed);
++    }
++
++    bool getPixelLighting() {
++        return pixelLighting.load(std::memory_order_relaxed);
++    }
++
++    void setTextureEnhancement(TextureEnhancement enhancement) {
++        textureEnhancement.store(enhancement, std::memory_order_relaxed);
++    }
++
++    TextureEnhancement getTextureEnhancement() {
++        return textureEnhancement.load(std::memory_order_relaxed);
++    }
++
+     void setCalmTextures(bool calm) {
+         calmTextures.store(calm, std::memory_order_relaxed);
+     }
+diff --git a/src/shaders/FbRendererCommon.hlsli b/src/shaders/FbRendererCommon.hlsli
+index bc250a2..1645200 100644
+--- a/src/shaders/FbRendererCommon.hlsli
++++ b/src/shaders/FbRendererCommon.hlsli
+@@ -12,6 +12,7 @@
+ #include "shared/rt64_rdp_tile.h"
+ #include "shared/rt64_render_indices.h"
+ #include "shared/rt64_render_params.h"
++#include "shared/rt64_rsp_light.h"
+ 
+ // Set 0 - Global resources and Enhancements (Raytracing or other).
+ ConstantBuffer<FrameParams> FrParams : register(b1, space0);
+@@ -38,6 +39,10 @@ SamplerState gNearestMirrorClampSampler : register(s21, space0);
+ SamplerState gNearestClampWrapSampler : register(s22, space0);
+ SamplerState gNearestClampMirrorSampler : register(s23, space0);
+ SamplerState gNearestClampClampSampler : register(s24, space0);
++#if !defined(FB_RENDERER_RT)
++ByteAddressBuffer gShadeNormals : register(t28, space0); // A float4 for each vertex, from RSPProcessCS.
++StructuredBuffer<RSPLight> gShadeLights : register(t37, space0);
++#endif
+ 
+ // Set 1 - RGBA32 texture cache.
+ Texture2D<float4> gTextures[8192] : register(t0, space1);
+diff --git a/src/shaders/PixelLighting.hlsli b/src/shaders/PixelLighting.hlsli
+new file mode 100644
+index 0000000..f391a5c
+--- /dev/null
++++ b/src/shaders/PixelLighting.hlsli
+@@ -0,0 +1,38 @@
++//
++// Lighting per pixel (Recomp: getPixelLighting() in render/rt64_screen_filter.h).
++//
++// The N64 lights a triangle's corners and blends the colors between them. Here the normals are blended instead and
++// every pixel is lit with the same lights. At the corners the result is the same as before.
++//
++
++#pragma once
++
++#include "shared/rt64_rsp_light.h"
++
++// The ambient light and up to three directional ones. Others are lit at the corners only.
++#define PIXEL_LIGHTING_MAX_LIGHTS 4
++
++float3 pixelLight(const RSPLight light, float3 normal) {
++    const float lightLength = length(light.posDir);
++    return (lightLength > 0.0f) ? max(dot(normal, light.posDir / lightLength), 0.0f) * light.col : 0.0f;
++}
++
++// shadeNormal: the blended normal, and how long the normals at the corners are. lights: from RSPProcessCS.
++// There are no loops, for the shader optimizer's sake (see TextureSampler.hlsli).
++float3 pixelLighting(StructuredBuffer<RSPLight> lightVector, float4 shadeNormal, uint lights) {
++    const uint lightIndex = lights & 0xFFFF;
++    const uint lightCount = lights >> 16;
++    const float normalLength = length(shadeNormal.xyz);
++    const float3 normal = (normalLength > 0.0f) ? shadeNormal.xyz * (shadeNormal.w / normalLength) : 0.0f;
++    float3 color = lightVector[lightIndex + lightCount - 1].col;
++    color += pixelLight(lightVector[lightIndex], normal);
++    if (lightCount > 2) {
++        color += pixelLight(lightVector[lightIndex + 1], normal);
++    }
++
++    if (lightCount > 3) {
++        color += pixelLight(lightVector[lightIndex + 2], normal);
++    }
++
++    return min(color, 1.0f);
++}
+diff --git a/src/shaders/RSPProcessCS.hlsl b/src/shaders/RSPProcessCS.hlsl
+index b02446e..f6679b1 100644
+--- a/src/shaders/RSPProcessCS.hlsl
++++ b/src/shaders/RSPProcessCS.hlsl
+@@ -7,6 +7,7 @@
+ #include "shared/rt64_rsp_lookat.h"
+ #include "shared/rt64_rsp_viewport.h"
+ 
++#include "PixelLighting.hlsli"
+ #include "TextureGen.hlsli"
+ 
+ #define GROUP_SIZE 64
+@@ -40,6 +41,7 @@ StructuredBuffer<float4x4> worldTransforms : register(t18);
+ RWStructuredBuffer<float4> dstPos : register(u19);
+ RWStructuredBuffer<float2> dstTc : register(u20);
+ RWStructuredBuffer<float4> dstCol : register(u21);
++RWStructuredBuffer<float4> dstShadeNorm : register(u22); // For lighting per pixel (PixelLighting.hlsli).
+ 
+ [numthreads(GROUP_SIZE, 1, 1)]
+ void CSMain(uint vertexIndex : SV_DispatchThreadID) {
+@@ -95,12 +97,15 @@ void CSMain(uint vertexIndex : SV_DispatchThreadID) {
+     // Lighting.
+     const uint lightIndex = srcLightIndices[vertexOffsetIndex];
+     const uint lightCount = srcLightCounts[vertexOffsetIndex];
++    float4 shadeNorm = 0.0f;
+     if (lightCount > 0) {
++        bool directional = true;
+         const uint ambientIndex = lightIndex + lightCount - 1;
+         float3 resultColor = rspLightVector[ambientIndex].col;
+         for (uint i = lightIndex; i < ambientIndex; i++) {
+             const RSPLight light = rspLightVector[i];
+             if (light.kc > 0) {
++                directional = false;
+                 resultColor += computePosLight(pos, norm, light, worldMat);
+             }
+             else {
+@@ -109,6 +114,15 @@ void CSMain(uint vertexIndex : SV_DispatchThreadID) {
+         }
+ 
+         vertexColor.rgb = min(resultColor, 1.0f);
++
++        // The normal in the world, as long as it was, and which lights shine on it.
++        if (directional && (lightCount > 1) && (lightCount <= PIXEL_LIGHTING_MAX_LIGHTS)) {
++            const float scale = length(mul(float4(normalize(rspLightVector[lightIndex].posDir), 0.0f), worldMat).xyz);
++            if (scale > 0.0f) {
++                shadeNorm.xyz = mul(worldMat, float4(norm, 0.0f)).xyz / scale;
++                shadeNorm.w = float(lightIndex + lightCount * 65536);
++            }
++        }
+     }
+     else {
+         vertexColor.rgb = float3(
+@@ -131,4 +145,5 @@ void CSMain(uint vertexIndex : SV_DispatchThreadID) {
+     dstPos[vertexOffsetIndex] = screenPos;
+     dstTc[vertexOffsetIndex] = tc;
+     dstCol[vertexOffsetIndex] = vertexColor;
++    dstShadeNorm[vertexOffsetIndex] = shadeNorm;
+ }
+\ No newline at end of file
+diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
+index e7895c3..ef2a898 100644
+--- a/src/shaders/RasterPS.hlsl
++++ b/src/shaders/RasterPS.hlsl
+@@ -9,6 +9,7 @@
+ #include "Depth.hlsli"
+ #include "FbRendererCommon.hlsli"
+ #include "Library.hlsli"
++#include "PixelLighting.hlsli"
+ #include "Random.hlsli"
+ #include "TextureSampler.hlsli"
+ 
+@@ -46,7 +47,7 @@ float sampleBackgroundDepth(int2 pixelPos, uint sampleCount) {
+ #endif
+ 
+ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float2 vertexUV, float4 vertexSmoothColor, float4 vertexFlatColor,
+-    bool isFrontFace, out float4 resultColor, out float4 resultAlpha) 
++    float4 vertexShadeNormal, uint vertexShadeLights, bool isFrontFace, out float4 resultColor, out float4 resultAlpha) 
+ {
+     const OtherMode otherMode = { rp.omL, rp.omH };
+ #if defined(DYNAMIC_RENDER_PARAMS)
+@@ -164,6 +165,10 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+     
+     // Color combiner.
+     float4 shadeColor = vertexColor;
++    if (renderFlagSmoothShade(rp.flags) && (vertexShadeLights != 0)) {
++        shadeColor.rgb = pixelLighting(gShadeLights, vertexShadeNormal, vertexShadeLights);
++    }
++
+     float4 combinerColor;
+     float alphaCompareValue;
+     ColorCombiner::Inputs ccInputs;
+@@ -284,6 +289,8 @@ void PSMain(
+       in float4 vertexPosition : SV_POSITION
+     , in float2 vertexUV : TEXCOORD
+     , in float4 vertexSmoothColor : COLOR0
++    , in float4 vertexShadeNormal : TEXCOORD1
++    , nointerpolation in uint vertexShadeLights : TEXCOORD2
+ #if defined(DYNAMIC_RENDER_PARAMS) || defined(VERTEX_FLAT_COLOR)
+     , nointerpolation in float4 vertexFlatColor : COLOR1
+ #endif
+@@ -303,7 +310,7 @@ void PSMain(
+     float4 resultColor;
+     float4 resultAlpha;
+     float resultDepth;
+-    if (!RasterPS(getRenderParams(), vertexPosition, vertexUV, vertexSmoothColor, vertexFlatColor, isFrontFace, resultColor, resultAlpha)) {
++    if (!RasterPS(getRenderParams(), vertexPosition, vertexUV, vertexSmoothColor, vertexFlatColor, vertexShadeNormal, vertexShadeLights, isFrontFace, resultColor, resultAlpha)) {
+         discard;
+     }
+ 
+diff --git a/src/shaders/RasterVS.hlsl b/src/shaders/RasterVS.hlsl
+index 74b1fa0..14e08ae 100644
+--- a/src/shaders/RasterVS.hlsl
++++ b/src/shaders/RasterVS.hlsl
+@@ -11,7 +11,7 @@
+ 
+ [[vk::push_constant]] ConstantBuffer<RasterParams> gConstants : register(b0, space0);
+ 
+-LIBRARY_EXPORT void RasterVS(const RenderParams rp, in float4 iPosition, in float2 iUV, in float4 iColor, out float4 oPosition, out float2 oUV, out float4 oSmoothColor, out float4 oFlatColor) {
++LIBRARY_EXPORT void RasterVS(const RenderParams rp, in float4 iPosition, in float2 iUV, in float4 iColor, in uint iVertexIndex, out float4 oPosition, out float2 oUV, out float4 oSmoothColor, out float4 oFlatColor, out float4 oShadeNormal, out uint oShadeLights) {
+     float4 ndcPos = iPosition;
+     
+     // Skip any sort of transformation on the coordinates when rendering rects.
+@@ -37,6 +37,15 @@ LIBRARY_EXPORT void RasterVS(const RenderParams rp, in float4 iPosition, in floa
+     oUV = iUV;
+     oSmoothColor = iColor;
+     oFlatColor = iColor;
++
++    // The normal and lights for lighting each pixel.
++    oShadeNormal = 0.0f;
++    oShadeLights = 0;
++    if (renderFlagSmoothShade(rp.flags) && !renderFlagRect(rp.flags) && (instanceRenderIndices[gConstants.renderIndex].pixelLighting != 0)) {
++        const float4 shadeNormal = asfloat(gShadeNormals.Load4(iVertexIndex * 16));
++        oShadeNormal = float4(shadeNormal.xyz, length(shadeNormal.xyz));
++        oShadeLights = uint(shadeNormal.w);
++    }
+ }
+ 
+ #if defined(DYNAMIC_RENDER_PARAMS)
+@@ -53,9 +62,12 @@ void VSMain(
+     in float4 iPosition : POSITION
+     , in float2 iUV : TEXCOORD
+     , in float4 iColor : COLOR
++    , in uint iVertexIndex : SV_VertexID
+     , out float4 oPosition : SV_POSITION
+     , out float2 oUV : TEXCOORD
+     , out float4 oSmoothColor : COLOR0
++    , out float4 oShadeNormal : TEXCOORD1
++    , nointerpolation out uint oShadeLights : TEXCOORD2
+ #if defined(DYNAMIC_RENDER_PARAMS) || defined(VERTEX_FLAT_COLOR)
+     , out float4 oFlatColor : COLOR1
+ #endif
+@@ -64,6 +76,6 @@ void VSMain(
+ #if !defined(DYNAMIC_RENDER_PARAMS) && !defined(VERTEX_FLAT_COLOR)
+     float4 oFlatColor;
+ #endif
+-    RasterVS(getRenderParams(), iPosition, iUV, iColor, oPosition, oUV, oSmoothColor, oFlatColor);
++    RasterVS(getRenderParams(), iPosition, iUV, iColor, iVertexIndex, oPosition, oUV, oSmoothColor, oFlatColor, oShadeNormal, oShadeLights);
+ }
+ #endif
+\ No newline at end of file
+diff --git a/src/shaders/TextureEnhanceCS.hlsl b/src/shaders/TextureEnhanceCS.hlsl
+new file mode 100644
+index 0000000..ac34b8e
+--- /dev/null
++++ b/src/shaders/TextureEnhanceCS.hlsl
+@@ -0,0 +1,196 @@
++//
++// The game's own textures at four times their resolution (Recomp: getTextureEnhancement() in
++// render/rt64_screen_filter.h), with mipmaps.
++//
++
++#define GROUP_SIZE 8
++#define SCALE_SHIFT 2
++
++struct TextureEnhanceCB {
++    uint2 Resolution; // Of the game's texture.
++    uint level;
++    uint enhancement; // RT64::TextureEnhancement
++};
++
++[[vk::push_constant]] ConstantBuffer<TextureEnhanceCB> gConstants : register(b0);
++Texture2D<float4> gInput : register(t1);
++RWTexture2D<float4> gOutput : register(u2);
++
++// Whether the texture goes on where it ends, as the ones that repeat do: its opposite edges are then no more
++// different than neighbors are. Not for ones with holes, which are mostly single images.
++groupshared bool2 gRepeats;
++
++float4 loadTexel(int2 texel) {
++    const int2 size = int2(gConstants.Resolution);
++    const int2 repeated = ((texel % size) + size) % size;
++    const int2 clamped = clamp(texel, 0, size - 1);
++    const float4 color = gInput.Load(int3(gRepeats.x ? repeated.x : clamped.x, gRepeats.y ? repeated.y : clamped.y, 0));
++    return float4(color.rgb * color.a, color.a);
++}
++
++bool repeatsAlong(int2 along, int2 across, int size, int last) {
++    // Up to sixteen places along the edges are enough.
++    const int count = min(size, 16);
++    float edges = 0.0f;
++    float inside = 0.0f;
++    float opaque = 1.0f;
++    for (int n = 0; n < count; n++) {
++        const int i = (n * size) / count;
++        const float4 first = gInput.Load(int3(across * i, 0));
++        const float4 second = gInput.Load(int3(across * i + along, 0));
++        const float4 end = gInput.Load(int3(across * i + along * last, 0));
++        const float4 beforeEnd = gInput.Load(int3(across * i + along * (last - 1), 0));
++        edges += dot(abs(first - end), 1.0f);
++        inside += dot(abs(first - second) + abs(end - beforeEnd), 0.5f);
++        opaque = min(opaque, min(first.a, end.a));
++    }
++
++    return (opaque > 0.99f) && (edges <= (inside * 1.75f + 0.04f * count));
++}
++
++float brightness(float4 color) {
++    return dot(color, float4(0.299f, 0.587f, 0.114f, 0.5f));
++}
++
++// A Lanczos-like filter stretched along the lines in the texture, so that they come out smooth rather than in steps.
++// middle: a place in the game's texture, where whole numbers are the middles of texels.
++float4 smoothTexture(float2 middle) {
++    const int2 base = int2(floor(middle));
++    const float2 part = middle - float2(base);
++    float4 texels[6][6];
++    float light[6][6];
++    int x, y;
++    for (y = 0; y < 6; y++) {
++        for (x = 0; x < 6; x++) {
++            texels[y][x] = loadTexel(base + int2(x - 2, y - 2));
++            light[y][x] = brightness(texels[y][x]);
++        }
++    }
++
++    // Which way the brightness changes around here, from the texels next to each of the nearest sixteen.
++    float3 change = 0.0f;
++    for (y = 1; y < 5; y++) {
++        for (x = 1; x < 5; x++) {
++            const float2 away = float2(x - 2, y - 2) - part;
++            const float2 slope = float2(
++                (light[y][x + 1] - light[y][x - 1]) * 2.0f + light[y - 1][x + 1] - light[y - 1][x - 1] + light[y + 1][x + 1] - light[y + 1][x - 1],
++                (light[y + 1][x] - light[y - 1][x]) * 2.0f + light[y + 1][x - 1] - light[y - 1][x - 1] + light[y + 1][x + 1] - light[y - 1][x + 1]);
++            change += float3(slope * slope, slope.x * slope.y) * exp(-dot(away, away) * 0.9f);
++        }
++    }
++
++    const float spread = length(float2(change.x - change.y, 2.0f * change.z));
++    const float straight = spread / (change.x + change.y + 0.06f); // 1 for a clean line, 0 for no direction or hardly any change
++    const float angle = 0.5f * atan2(2.0f * change.z, change.x - change.y);
++    const float2 across = float2(cos(angle), sin(angle));
++    const float2 along = float2(-across.y, across.x);
++    const float2 scale = float2(lerp(1.0f, 1.12f, straight), lerp(1.0f, 0.6f, straight * straight));
++
++    float4 sum = 0.0f;
++    float total = 0.0f;
++    for (y = 0; y < 6; y++) {
++        for (x = 0; x < 6; x++) {
++            const float2 away = float2(x - 2, y - 2) - part;
++            const float2 turned = float2(dot(away, across), dot(away, along)) * scale;
++            const float d = min(dot(turned, turned), 4.0f);
++            // Close to Lanczos 2, without the sines.
++            const float a = 0.4f * d - 1.0f;
++            const float b = 0.25f * d - 1.0f;
++            const float weight = (1.5625f * a * a - 0.5625f) * b * b;
++            sum += texels[y][x] * weight;
++            total += weight;
++        }
++    }
++
++    // No brighter or darker than the four texels around it, against halos.
++    const float4 low = min(min(texels[2][2], texels[2][3]), min(texels[3][2], texels[3][3]));
++    const float4 high = max(max(texels[2][2], texels[2][3]), max(texels[3][2], texels[3][3]));
++    return clamp(sum / total, low, high);
++}
++
++#define XbrColor float4
++
++float4 XbrTexel(float2 pixel) {
++    return loadTexel(int2(pixel));
++}
++
++#include "Xbr.hlsli"
++
++[numthreads(GROUP_SIZE, GROUP_SIZE, 1)]
++void CSMain(uint2 coord : SV_DispatchThreadID, uint2 groupCoord : SV_GroupID, uint groupIndex : SV_GroupIndex) {
++    const uint level = gConstants.level;
++
++    // Only groups close to an edge have to know.
++    if (groupIndex == 0) {
++        const int2 last = int2(gConstants.Resolution) - 1;
++        const int2 low = int2(((groupCoord * GROUP_SIZE) << level) >> SCALE_SHIFT);
++        const int2 high = int2((((groupCoord + 1) * GROUP_SIZE) << level) >> SCALE_SHIFT);
++        bool2 repeats = false;
++        if ((level < SCALE_SHIFT) && ((low.x < 4) || (high.x > last.x - 4)) && (last.x > 1)) {
++            repeats.x = repeatsAlong(int2(1, 0), int2(0, 1), last.y + 1, last.x);
++        }
++
++        if ((level < SCALE_SHIFT) && ((low.y < 4) || (high.y > last.y - 4)) && (last.y > 1)) {
++            repeats.y = repeatsAlong(int2(0, 1), int2(1, 0), last.x + 1, last.y);
++        }
++
++        gRepeats = repeats;
++    }
++
++    GroupMemoryBarrierWithGroupSync();
++
++    const uint2 size = max((gConstants.Resolution << SCALE_SHIFT) >> level, 1U);
++    if (any(coord >= size)) {
++        return;
++    }
++
++    float4 color = 0.0f;
++    float3 plain = 0.0f;
++    if (level < SCALE_SHIFT) {
++        const float2 place = (float2(coord) + 0.5f) / float(1U << (SCALE_SHIFT - level));
++        color = (gConstants.enhancement == 2) ? FilterXbr(place) : smoothTexture(place - 0.5f);
++        plain = gInput.Load(int3((coord << level) >> SCALE_SHIFT, 0)).rgb;
++
++        // Next to holes, the color comes from the texels that can be seen only, also inside the hole, where filtering
++        // would otherwise mix in whatever color is hidden there.
++        const float2 middle = place - 0.5f;
++        const int2 base = int2(floor(middle));
++        float4 seen = 0.0f;
++        float least = 1.0f;
++        bool cutOut = true;
++        for (int y = -1; y < 3; y++) {
++            for (int x = -1; x < 3; x++) {
++                const float4 texel = loadTexel(base + int2(x, y));
++                const float2 away = float2(base + int2(x, y)) - middle;
++                seen += texel * exp(-dot(away, away) * 2.5f);
++                least = min(least, texel.a);
++                cutOut = cutOut && ((texel.a < 0.01f) || (texel.a > 0.99f));
++            }
++        }
++
++        if ((least < 0.99f) && (seen.a > 0.0f)) {
++            plain = seen.rgb / seen.a;
++
++            // Texels that are either there or not: keep the edge between them narrow, as the game may draw everything
++            // that isn't fully transparent.
++            const float alpha = cutOut ? saturate((color.a - 0.5f) * 5.0f + 0.5f) : color.a;
++            color = float4(plain * alpha, alpha);
++        }
++    }
++    else {
++        // The game's texture, or smaller: the average of its texels.
++        const uint side = 1U << (level - SCALE_SHIFT);
++        for (uint y = 0; y < side; y++) {
++            for (uint x = 0; x < side; x++) {
++                const float4 input = gInput.Load(int3(min(coord * side + uint2(x, y), gConstants.Resolution - 1), 0));
++                color += float4(input.rgb * input.a, input.a);
++                plain += input.rgb;
++            }
++        }
++
++        color /= float(side * side);
++        plain /= float(side * side);
++    }
++
++    gOutput[coord] = float4((color.a > (1.0f / 512.0f)) ? saturate(color.rgb / color.a) : plain, color.a);
++}
+diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
+index fa341e4..c1084fe 100644
+--- a/src/shaders/TextureSampler.hlsli
++++ b/src/shaders/TextureSampler.hlsli
+@@ -161,6 +161,10 @@ float4 sampleTextureLevel(const RDPTile rdpTile, const GPUTile gpuTile, bool fil
+     float mipScale = float(1U << mipLevel);
+     uvCoord /= mipScale;
+     tcScale /= mipScale;
++    if (gpuTileFlagEnhanced(gpuTile.flags)) {
++        // The middle of its texels is at half a texel.
++        uvCoord -= 0.5f;
++    }
+     
+     int2 texelBaseInt = floor(uvCoord);
+     bool filtering = or(filterBilerp, linearFiltering);
+@@ -270,6 +274,35 @@ float4 sampleDistantTexture(const RDPTile rdpTile, const GPUTile gpuTile, float2
+     }
+ }
+ 
++// An enhanced texture in a rectangle. The N64 draws a texel from its whole number on, so there the texel's quarters are
++// where they'd be expected without an offset. What's beyond the texture's edge isn't mixed in, against lines around images.
++float4 sampleEnhancedRect(const RDPTile rdpTile, const GPUTile gpuTile, float2 uvCoord, float footprint) {
++    const uint mipLevel = uint(clamp(round(log2(max(footprint, 1.0f))), 0.0f, min(gpuTile.textureDimensions.z - 1.0f, 2.0f)));
++    const float mipScale = float(1U << mipLevel);
++    const float2 tcScale = gpuTile.tcScale / mipScale;
++    const float2 size = float2((rdpTile.masks > 0) ? (rdpTile.masks * tcScale.x) : (gpuTile.textureDimensions.x / mipScale),
++        (rdpTile.maskt > 0) ? (rdpTile.maskt * tcScale.y) : (gpuTile.textureDimensions.y / mipScale));
++    const float2 place = uvCoord / mipScale;
++    const float2 first = floor((floor(place) + 0.5f) / size) * size;
++    const float2 last = first + size - 1.0f;
++    const float2 corner = floor(place - 0.5f);
++    const float2 part = place - 0.5f - corner;
++    const int2 low = int2(clamp(corner, first, last));
++    const int2 high = int2(clamp(corner + 1.0f, first, last));
++    const float4 sample00 = clampWrapMirrorSample(rdpTile, gpuTile, tcScale, low, 0, false, mipLevel);
++    const float4 sample10 = clampWrapMirrorSample(rdpTile, gpuTile, tcScale, int2(high.x, low.y), 0, false, mipLevel);
++    const float4 sample01 = clampWrapMirrorSample(rdpTile, gpuTile, tcScale, int2(low.x, high.y), 0, false, mipLevel);
++    const float4 sample11 = clampWrapMirrorSample(rdpTile, gpuTile, tcScale, high, 0, false, mipLevel);
++    float4 color = filterSamples(sample00, sample01, sample10, sample11, part, false, true);
++    const float4 weighed = filterSamples(float4(sample00.rgb * sample00.a, sample00.a), float4(sample01.rgb * sample01.a, sample01.a),
++        float4(sample10.rgb * sample10.a, sample10.a), float4(sample11.rgb * sample11.a, sample11.a), part, false, true);
++    if (weighed.a > (1.0f / 512.0f)) {
++        color.rgb = saturate(weighed.rgb / weighed.a);
++    }
++
++    return color;
++}
++
+ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputUV, float2 ddxUV, float2 ddyUV, const RDPTile rdpTile, const GPUTile gpuTile, bool nextPixelBug) {
+     const bool texturePerspective = (otherMode.textPersp() == G_TP_PERSP);
+     const bool applyCorrection = (!texturePerspective && !renderFlagRect(renderFlags));
+@@ -292,7 +325,8 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
+         uvCoord.x += 1.0f;
+     }
+     
+-    const bool flagShiftedByHalf = gpuTileFlagShiftedByHalf(gpuTile.flags);
++    const bool flagEnhanced = gpuTileFlagEnhanced(gpuTile.flags);
++    const bool flagShiftedByHalf = gpuTileFlagShiftedByHalf(gpuTile.flags) || (flagEnhanced && !renderFlagRect(renderFlags));
+     if (flagShiftedByHalf) {
+         uvCoord += float2(0.5f, 0.5f);
+     }
+@@ -315,6 +349,13 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
+     }
+ #endif
+     
++    if (flagEnhanced && renderFlagRect(renderFlags)) {
++        const float2 texelsPerUV = perspCorrectionMod * float2(rdpTile.shifts, rdpTile.shiftt) * gpuTile.tcScale;
++        const float2 ddxTexels = ddxUV * texelsPerUV;
++        const float2 ddyTexels = ddyUV * texelsPerUV;
++        return sampleEnhancedRect(rdpTile, gpuTile, uvCoord, sqrt(max(dot(ddxTexels, ddxTexels), dot(ddyTexels, ddyTexels))));
++    }
++
+     const uint tlut = otherMode.textLUT();
+     const bool canDecodeTMEM = renderFlagCanDecodeTMEM(renderFlags);
+     const bool usesHDR = renderFlagUsesHDR(renderFlags);
+@@ -339,6 +380,7 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
+             float mipBias = -0.25f;
+             mip = 0.5 * log2(ddMax) + mipBias;
+             float maxMip = float(gpuTile.textureDimensions.z - 1);
++            mip = max(mip, 0.0f);
+             RDPMipLevels[0] = min(floor(mip), maxMip);
+             RDPMipLevels[1] = min(floor(mip) + 1, maxMip);
+             numRDPSamples = 2;
+@@ -384,13 +426,13 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
+ #if USE_FOR_LOOPS
+     [unroll]
+     for (uint i = 0; i < numRDPSamples; i++) {
+-        textureSamples[i] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags), uvCoord, tlut, canDecodeTMEM, RDPMipLevels[i], usesHDR);
++        textureSamples[i] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags) || flagEnhanced, uvCoord, tlut, canDecodeTMEM, RDPMipLevels[i], usesHDR);
+     }
+ #else
+-    textureSamples[0] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags), uvCoord, tlut, canDecodeTMEM, RDPMipLevels[0], usesHDR);
++    textureSamples[0] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags) || flagEnhanced, uvCoord, tlut, canDecodeTMEM, RDPMipLevels[0], usesHDR);
+     
+     if (numRDPSamples > 1) {
+-        textureSamples[1] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags), uvCoord, tlut, canDecodeTMEM, RDPMipLevels[1], usesHDR);
++        textureSamples[1] = sampleTextureLevel(rdpTile, gpuTile, filterBilerp, filterAverage, linearFiltering, renderFlagRect(renderFlags) || flagEnhanced, uvCoord, tlut, canDecodeTMEM, RDPMipLevels[1], usesHDR);
+     }
+ #endif
+ 
+diff --git a/src/shaders/VideoInterfacePS.hlsl b/src/shaders/VideoInterfacePS.hlsl
+index de3e96d..daac918 100644
+--- a/src/shaders/VideoInterfacePS.hlsl
++++ b/src/shaders/VideoInterfacePS.hlsl
+@@ -207,31 +207,9 @@ float3 FilterLcd(float2 srcPos) {
+ }
+ 
+ //
+-// Smooth pixels: Hyllian's xBR-lv2 shader (libretro xbr-lv2), which redraws the
+-// N64's pixels with smooth slopes in place of steps.
+-//
+-//    Copyright (C) 2011-2016 Hyllian - sergiogdb@gmail.com
+-//
+-//    Permission is hereby granted, free of charge, to any person obtaining a copy
+-//    of this software and associated documentation files (the "Software"), to deal
+-//    in the Software without restriction, including without limitation the rights
+-//    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-//    copies of the Software, and to permit persons to whom the Software is
+-//    furnished to do so, subject to the following conditions:
+-//
+-//    The above copyright notice and this permission notice shall be included in
+-//    all copies or substantial portions of the Software.
+-//
+-//    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-//    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-//    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-//    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-//    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-//    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-//    THE SOFTWARE.
+-//
+-//    Incorporates some of the ideas from SABR shader. Thanks to Joshua Street.
++// Smooth pixels: xBR (Xbr.hlsli).
+ //
++#define XbrColor float3
+ 
+ // An N64 pixel, averaged when the picture has a higher resolution.
+ float3 XbrTexel(float2 pixel) {
+@@ -244,81 +222,7 @@ float3 XbrTexel(float2 pixel) {
+         SampleSource(middle + float2(-0.25f, 0.25f)) + SampleSource(middle + float2(0.25f, 0.25f))) * 0.25f;
+ }
+ 
+-float XbrLuma(float3 c) { return dot(c, float3(14.352f, 28.176f, 5.472f)); }
+-float4 XbrDiff(float4 a, float4 b) { return float4(a != b); }
+-float4 XbrEq(float4 a, float4 b) { return step(abs(a - b), 15.0f); }
+-float4 XbrNeq(float4 a, float4 b) { return 1.0f - XbrEq(a, b); }
+-float XbrColorDistance(float3 a, float3 b) { return dot(abs(a - b), 1.0f); }
+-
+-float4 XbrWeight(float4 a, float4 b, float4 c, float4 d, float4 e, float4 f, float4 g, float4 h) {
+-    return abs(a - b) + abs(a - c) + abs(d - e) + abs(d - f) + 4.0f * abs(g - h);
+-}
+-
+-float3 FilterXbr(float2 srcPos) {
+-    const float2 fp = frac(srcPos);
+-    const float2 bp = floor(srcPos);
+-    const float3 A1 = XbrTexel(bp + float2(-1.0f, -2.0f)), B1 = XbrTexel(bp + float2(0.0f, -2.0f)), C1 = XbrTexel(bp + float2(1.0f, -2.0f));
+-    const float3 A = XbrTexel(bp + float2(-1.0f, -1.0f)), B = XbrTexel(bp + float2(0.0f, -1.0f)), C = XbrTexel(bp + float2(1.0f, -1.0f));
+-    const float3 D = XbrTexel(bp + float2(-1.0f, 0.0f)), E = XbrTexel(bp), F = XbrTexel(bp + float2(1.0f, 0.0f));
+-    const float3 G = XbrTexel(bp + float2(-1.0f, 1.0f)), H = XbrTexel(bp + float2(0.0f, 1.0f)), I = XbrTexel(bp + float2(1.0f, 1.0f));
+-    const float3 G5 = XbrTexel(bp + float2(-1.0f, 2.0f)), H5 = XbrTexel(bp + float2(0.0f, 2.0f)), I5 = XbrTexel(bp + float2(1.0f, 2.0f));
+-    const float3 A0 = XbrTexel(bp + float2(-2.0f, -1.0f)), D0 = XbrTexel(bp + float2(-2.0f, 0.0f)), G0 = XbrTexel(bp + float2(-2.0f, 1.0f));
+-    const float3 C4 = XbrTexel(bp + float2(2.0f, -1.0f)), F4 = XbrTexel(bp + float2(2.0f, 0.0f)), I4 = XbrTexel(bp + float2(2.0f, 1.0f));
+-
+-    const float4 b = float4(XbrLuma(B), XbrLuma(D), XbrLuma(H), XbrLuma(F));
+-    const float4 c = float4(XbrLuma(C), XbrLuma(A), XbrLuma(G), XbrLuma(I));
+-    const float4 d = b.yzwx;
+-    const float4 e = XbrLuma(E).xxxx;
+-    const float4 f = b.wxyz;
+-    const float4 g = c.zwxy;
+-    const float4 h = b.zwxy;
+-    const float4 i = c.wxyz;
+-    const float4 i4 = float4(XbrLuma(I4), XbrLuma(C1), XbrLuma(A0), XbrLuma(G5));
+-    const float4 i5 = float4(XbrLuma(I5), XbrLuma(C4), XbrLuma(A1), XbrLuma(G0));
+-    const float4 h5 = float4(XbrLuma(H5), XbrLuma(F4), XbrLuma(B1), XbrLuma(D0));
+-    const float4 f4 = h5.yzwx;
+-
+-    // The lines each corner may be cut along: at 45, 30 and 60 degrees.
+-    const float4 delta = 1.0f / 3.0f;
+-    const float4 deltaL = float4(0.5f, 1.0f, 0.5f, 1.0f) / 3.0f;
+-    const float4 deltaU = deltaL.yxwz;
+-    const float4 fx = float4(1.0f, -1.0f, -1.0f, 1.0f) * fp.y + float4(1.0f, 1.0f, -1.0f, -1.0f) * fp.x;
+-    const float4 fxL = float4(1.0f, -1.0f, -1.0f, 1.0f) * fp.y + float4(0.5f, 2.0f, -0.5f, -2.0f) * fp.x;
+-    const float4 fxU = float4(1.0f, -1.0f, -1.0f, 1.0f) * fp.y + float4(2.0f, 0.5f, -2.0f, -0.5f) * fp.x;
+-    const float4 co = float4(1.5f, 0.5f, -0.5f, 0.5f);
+-    const float4 cx = float4(1.0f, 1.0f, -0.5f, 0.0f);
+-    const float4 cy = float4(2.0f, 0.0f, -1.0f, 0.5f);
+-
+-    const float4 irlv0 = XbrDiff(e, f) * XbrDiff(e, h);
+-    const float4 irlv1 = irlv0 * (XbrNeq(f, b) * XbrNeq(f, c) + XbrNeq(h, d) * XbrNeq(h, g) +
+-        XbrEq(e, i) * (XbrNeq(f, f4) * XbrNeq(f, i4) + XbrNeq(h, h5) * XbrNeq(h, i5)) + XbrEq(e, g) + XbrEq(e, c));
+-    const float4 irlv2l = XbrDiff(e, g) * XbrDiff(d, g);
+-    const float4 irlv2u = XbrDiff(e, c) * XbrDiff(b, c);
+-
+-    float4 fx45i = saturate((fx + delta - co - 0.25f) / (2.0f * delta));
+-    float4 fx45 = saturate((fx + delta - co) / (2.0f * delta));
+-    float4 fx30 = saturate((fxL + deltaL - cx) / (2.0f * deltaL));
+-    float4 fx60 = saturate((fxU + deltaU - cy) / (2.0f * deltaU));
+-
+-    const float4 wd1 = XbrWeight(e, c, g, i, h5, f4, h, f);
+-    const float4 wd2 = XbrWeight(h, d, i5, f, i4, b, e, i);
+-    const float4 edri = step(wd1, wd2) * irlv0;
+-    const float4 edr = step(wd1 + 0.1f, wd2) * step(0.5f, irlv1);
+-    const float4 edrL = step(2.0f * abs(f - g), abs(h - c)) * irlv2l * edr;
+-    const float4 edrU = step(2.0f * abs(h - c), abs(f - g)) * irlv2u * edr;
+-    fx45 *= edr;
+-    fx30 *= edrL;
+-    fx60 *= edrU;
+-    fx45i *= edri;
+-
+-    const float4 px = step(abs(e - f), abs(e - h));
+-    const float4 most = max(max(fx30, fx60), max(fx45, fx45i));
+-    float3 res1 = lerp(E, lerp(H, F, px.x), most.x);
+-    res1 = lerp(res1, lerp(B, D, px.z), most.z);
+-    float3 res2 = lerp(E, lerp(F, B, px.y), most.y);
+-    res2 = lerp(res2, lerp(D, H, px.w), most.w);
+-    return lerp(res1, res2, step(XbrColorDistance(E, res1), XbrColorDistance(E, res2)));
+-}
++#include "Xbr.hlsli"
+ 
+ float4 ApplyScreenFilter(float2 uv, float2 screenPos) {
+     // Keep the black outside the picture.
+diff --git a/src/shaders/Xbr.hlsli b/src/shaders/Xbr.hlsli
+new file mode 100644
+index 0000000..cdf02be
+--- /dev/null
++++ b/src/shaders/Xbr.hlsli
+@@ -0,0 +1,107 @@
++//
++// Smooth pixels: Hyllian's xBR-lv2 shader (libretro xbr-lv2), which redraws the
++// N64's pixels with smooth slopes in place of steps.
++//
++//    Copyright (C) 2011-2016 Hyllian - sergiogdb@gmail.com
++//
++//    Permission is hereby granted, free of charge, to any person obtaining a copy
++//    of this software and associated documentation files (the "Software"), to deal
++//    in the Software without restriction, including without limitation the rights
++//    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++//    copies of the Software, and to permit persons to whom the Software is
++//    furnished to do so, subject to the following conditions:
++//
++//    The above copyright notice and this permission notice shall be included in
++//    all copies or substantial portions of the Software.
++//
++//    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++//    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++//    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++//    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++//    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++//    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++//    THE SOFTWARE.
++//
++//    Incorporates some of the ideas from SABR shader. Thanks to Joshua Street.
++//
++
++// Before including this, define XbrColor (float3, or float4 with alpha) and XbrTexel(float2), a pixel's color.
++
++#pragma once
++
++float XbrLuma(float3 c) { return dot(c, float3(14.352f, 28.176f, 5.472f)); }
++float XbrLuma(float4 c) { return dot(c, float4(14.352f, 28.176f, 5.472f, 48.0f)); } // Shapes cut out by alpha count as well.
++float4 XbrDiff(float4 a, float4 b) { return float4(a != b); }
++float4 XbrEq(float4 a, float4 b) { return step(abs(a - b), 15.0f); }
++float4 XbrNeq(float4 a, float4 b) { return 1.0f - XbrEq(a, b); }
++float XbrColorDistance(XbrColor a, XbrColor b) { return dot(abs(a - b), 1.0f); }
++
++float4 XbrWeight(float4 a, float4 b, float4 c, float4 d, float4 e, float4 f, float4 g, float4 h) {
++    return abs(a - b) + abs(a - c) + abs(d - e) + abs(d - f) + 4.0f * abs(g - h);
++}
++
++XbrColor FilterXbr(float2 srcPos) {
++    const float2 fp = frac(srcPos);
++    const float2 bp = floor(srcPos);
++    const XbrColor A1 = XbrTexel(bp + float2(-1.0f, -2.0f)), B1 = XbrTexel(bp + float2(0.0f, -2.0f)), C1 = XbrTexel(bp + float2(1.0f, -2.0f));
++    const XbrColor A = XbrTexel(bp + float2(-1.0f, -1.0f)), B = XbrTexel(bp + float2(0.0f, -1.0f)), C = XbrTexel(bp + float2(1.0f, -1.0f));
++    const XbrColor D = XbrTexel(bp + float2(-1.0f, 0.0f)), E = XbrTexel(bp), F = XbrTexel(bp + float2(1.0f, 0.0f));
++    const XbrColor G = XbrTexel(bp + float2(-1.0f, 1.0f)), H = XbrTexel(bp + float2(0.0f, 1.0f)), I = XbrTexel(bp + float2(1.0f, 1.0f));
++    const XbrColor G5 = XbrTexel(bp + float2(-1.0f, 2.0f)), H5 = XbrTexel(bp + float2(0.0f, 2.0f)), I5 = XbrTexel(bp + float2(1.0f, 2.0f));
++    const XbrColor A0 = XbrTexel(bp + float2(-2.0f, -1.0f)), D0 = XbrTexel(bp + float2(-2.0f, 0.0f)), G0 = XbrTexel(bp + float2(-2.0f, 1.0f));
++    const XbrColor C4 = XbrTexel(bp + float2(2.0f, -1.0f)), F4 = XbrTexel(bp + float2(2.0f, 0.0f)), I4 = XbrTexel(bp + float2(2.0f, 1.0f));
++
++    const float4 b = float4(XbrLuma(B), XbrLuma(D), XbrLuma(H), XbrLuma(F));
++    const float4 c = float4(XbrLuma(C), XbrLuma(A), XbrLuma(G), XbrLuma(I));
++    const float4 d = b.yzwx;
++    const float4 e = XbrLuma(E).xxxx;
++    const float4 f = b.wxyz;
++    const float4 g = c.zwxy;
++    const float4 h = b.zwxy;
++    const float4 i = c.wxyz;
++    const float4 i4 = float4(XbrLuma(I4), XbrLuma(C1), XbrLuma(A0), XbrLuma(G5));
++    const float4 i5 = float4(XbrLuma(I5), XbrLuma(C4), XbrLuma(A1), XbrLuma(G0));
++    const float4 h5 = float4(XbrLuma(H5), XbrLuma(F4), XbrLuma(B1), XbrLuma(D0));
++    const float4 f4 = h5.yzwx;
++
++    // The lines each corner may be cut along: at 45, 30 and 60 degrees.
++    const float4 delta = 1.0f / 3.0f;
++    const float4 deltaL = float4(0.5f, 1.0f, 0.5f, 1.0f) / 3.0f;
++    const float4 deltaU = deltaL.yxwz;
++    const float4 fx = float4(1.0f, -1.0f, -1.0f, 1.0f) * fp.y + float4(1.0f, 1.0f, -1.0f, -1.0f) * fp.x;
++    const float4 fxL = float4(1.0f, -1.0f, -1.0f, 1.0f) * fp.y + float4(0.5f, 2.0f, -0.5f, -2.0f) * fp.x;
++    const float4 fxU = float4(1.0f, -1.0f, -1.0f, 1.0f) * fp.y + float4(2.0f, 0.5f, -2.0f, -0.5f) * fp.x;
++    const float4 co = float4(1.5f, 0.5f, -0.5f, 0.5f);
++    const float4 cx = float4(1.0f, 1.0f, -0.5f, 0.0f);
++    const float4 cy = float4(2.0f, 0.0f, -1.0f, 0.5f);
++
++    const float4 irlv0 = XbrDiff(e, f) * XbrDiff(e, h);
++    const float4 irlv1 = irlv0 * (XbrNeq(f, b) * XbrNeq(f, c) + XbrNeq(h, d) * XbrNeq(h, g) +
++        XbrEq(e, i) * (XbrNeq(f, f4) * XbrNeq(f, i4) + XbrNeq(h, h5) * XbrNeq(h, i5)) + XbrEq(e, g) + XbrEq(e, c));
++    const float4 irlv2l = XbrDiff(e, g) * XbrDiff(d, g);
++    const float4 irlv2u = XbrDiff(e, c) * XbrDiff(b, c);
++
++    float4 fx45i = saturate((fx + delta - co - 0.25f) / (2.0f * delta));
++    float4 fx45 = saturate((fx + delta - co) / (2.0f * delta));
++    float4 fx30 = saturate((fxL + deltaL - cx) / (2.0f * deltaL));
++    float4 fx60 = saturate((fxU + deltaU - cy) / (2.0f * deltaU));
++
++    const float4 wd1 = XbrWeight(e, c, g, i, h5, f4, h, f);
++    const float4 wd2 = XbrWeight(h, d, i5, f, i4, b, e, i);
++    const float4 edri = step(wd1, wd2) * irlv0;
++    const float4 edr = step(wd1 + 0.1f, wd2) * step(0.5f, irlv1);
++    const float4 edrL = step(2.0f * abs(f - g), abs(h - c)) * irlv2l * edr;
++    const float4 edrU = step(2.0f * abs(h - c), abs(f - g)) * irlv2u * edr;
++    fx45 *= edr;
++    fx30 *= edrL;
++    fx60 *= edrU;
++    fx45i *= edri;
++
++    const float4 px = step(abs(e - f), abs(e - h));
++    const float4 most = max(max(fx30, fx60), max(fx45, fx45i));
++    XbrColor res1 = lerp(E, lerp(H, F, px.x), most.x);
++    res1 = lerp(res1, lerp(B, D, px.z), most.z);
++    XbrColor res2 = lerp(E, lerp(F, B, px.y), most.y);
++    res2 = lerp(res2, lerp(D, H, px.w), most.w);
++    return lerp(res1, res2, step(XbrColorDistance(E, res1), XbrColorDistance(E, res2)));
++}
+diff --git a/src/shared/rt64_gpu_tile.h b/src/shared/rt64_gpu_tile.h
+index 4548f15..6cfc168 100644
+--- a/src/shared/rt64_gpu_tile.h
++++ b/src/shared/rt64_gpu_tile.h
+@@ -18,6 +18,7 @@ namespace interop {
+             uint rawTMEM : 1;
+             uint hasMipmaps : 1;
+             uint shiftedByHalf : 1;
++            uint enhanced : 1;
+         };
+ 
+         uint value;
+@@ -49,6 +50,12 @@ namespace interop {
+     bool gpuTileFlagShiftedByHalf(GPUTileFlags flags) {
+         return flags & 0x20;
+     }
++
++    // One of the game's own textures at four times its resolution (TextureEnhanceCS). Each of its texels covers a
++    // quarter of one of the game's.
++    bool gpuTileFlagEnhanced(GPUTileFlags flags) {
++        return flags & 0x40;
++    }
+ #endif
+     struct GPUTile {
+         float2 ulScale;
+diff --git a/src/shared/rt64_render_indices.h b/src/shared/rt64_render_indices.h
+index 7719939..2502db0 100644
+--- a/src/shared/rt64_render_indices.h
++++ b/src/shared/rt64_render_indices.h
+@@ -15,6 +15,7 @@ namespace interop {
+         uint rdpTileIndex;
+         uint rdpTileCount;
+         uint highlightColor;
++        uint pixelLighting; // Whether its triangles are lit per pixel (getPixelLighting()).
+     };
+ #ifdef HLSL_CPU
+ };
