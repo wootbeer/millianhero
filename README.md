@@ -23,8 +23,10 @@ The Windows and Android builds need more testing on real devices. See
   kept.
 - Controller, fully remappable, and keyboard.
 - Texture packs: RT64 packs and Rice packs made for emulators.
-- CRT, Scanlines and LCD screen filters, and bloom.
-- FXAA, sharpening, smooth textures, vignette, and brightness, contrast,
+- CRT, Scanlines, LCD and xBR screen filters, color looks, and bloom.
+- Ambient occlusion, glow from explosions and pickups, field of view, and
+  a resolution that adjusts itself to the graphics card.
+- SMAA and FXAA, sharpening, smooth textures, vignette, and brightness, contrast,
   gamma and saturation.
 - Headphones, echo, deep bass and night mode for the sound.
 - Cheats and Hacks tabs: the game's unlocks, and GameShark codes for every
@@ -145,6 +147,9 @@ Android.
   loads custom GPU drivers on Android
 - The CRT filter is based on Timothy Lottes' CRT shader, and the LCD filter on
   LCD3x by Gigaherz (both public domain)
+- Edge Smoothing uses [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez,
+  Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez (MIT)
+- The xBR filter is based on Hyllian's xBR shader (MIT)
 - The Rice texture pack hashing follows RT64's texture_hasher, based on
   GlideN64 and Rice Video (GPL)
 - [spimdisasm and rabbitizer](https://github.com/Decompollaborate) for finding

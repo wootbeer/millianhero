@@ -92,6 +92,9 @@ namespace bmh::config {
     // Terrain Draw Distance (Graphics tab): 0 original, 1 far, 2 farthest (src/game/terrain.cpp). In
     // netplay the host's.
     uint32_t get_terrain_distance();
+    // Field of View in degrees from top to bottom (50 is the game's) and Glow (0 off, 1 low, 2 high).
+    float get_field_of_view();
+    uint32_t get_glow();
 
     // Screen Filter, Bloom and Texture Packs at the end of the Graphics tab
     // (src/main/graphics_config.cpp).

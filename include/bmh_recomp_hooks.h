@@ -110,6 +110,9 @@ int bmh_object_sound(uint8_t* rdram, void* ctx);
 void bmh_objects_far(uint8_t* rdram, void* ctx);
 // Which of the level's blocks to draw (src/game/terrain.cpp).
 int bmh_terrain_pick(uint8_t* rdram, void* ctx);
+
+// The scene camera's angle, as a float's bits (src/game/scene_look.cpp).
+int32_t bmh_field_of_view(int32_t bits);
 // How far the camera sees, from what the level says.
 float bmh_far_plane(float level);
 // The HUD (src/game/hud.cpp): around its draw, and each element by its x.

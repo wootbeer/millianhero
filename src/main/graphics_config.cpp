@@ -1,4 +1,4 @@
-// Texture Filtering, 2D Art, Picture Scaling, FXAA, Sharpen, Screen Filter,
+// Texture Filtering, 2D Art, Picture Scaling, Edge Smoothing, Sharpen, Screen Filter,
 // Bloom, Vignette, the picture's colors and Texture Packs on the Graphics tab.
 // All but the packs are handed to RT64 every frame (apply_frame_options, from update_gfx
 // in src/main/main.cpp).
@@ -31,6 +31,7 @@ namespace {
         {1, "CRT", "CRT"},
         {2, "Scanlines", "Scanlines"},
         {3, "LCD", "LCD"},
+        {4, "xBR", "xBR"},
     };
 
     const std::string bloom_id = "bloom";
@@ -73,7 +74,28 @@ namespace {
         {2, "Mixed", "Mixed"},
     };
 
-    const std::string fxaa_id = "fxaa";
+    const std::string edge_smoothing_id = "edge_smoothing"; // RT64::EdgeSmoothing
+    const std::vector<recomp::config::ConfigOptionEnumOption> edge_smoothing_options = {
+        {0, "Off", "Off"},
+        {1, "FXAA", "FXAA"},
+        {2, "SMAA", "SMAA"},
+    };
+
+    const std::string color_look_id = "color_look"; // RT64::ColorLook
+    const std::vector<recomp::config::ConfigOptionEnumOption> color_look_options = {
+        {0, "Off", "Off"},
+        {1, "Vivid", "Vivid"},
+        {2, "Warm", "Warm"},
+        {3, "Cool", "Cool"},
+        {4, "Cinematic", "Cinematic"},
+        {5, "Muted", "Muted"},
+    };
+
+    const std::string auto_resolution_id = "auto_resolution";
+    const std::string calm_textures_id = "calm_textures";
+    const std::string ambient_occlusion_id = "ambient_occlusion";
+    const std::string glow_id = "glow";
+    const std::string field_of_view_id = "field_of_view";
     const std::string sharpen_id = "sharpen";
     const std::string vignette_id = "vignette";
     const std::string brightness_id = "brightness";
@@ -147,12 +169,31 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         "<recomp-color primary>Sharp</recomp-color> has hard pixels of uneven size, <recomp-color primary>Smooth</recomp-color> "
         "is soft, and <recomp-color primary>Mixed</recomp-color> has pixels of even size.",
         picture_scaling_options, 2);
-    graphics.add_bool_option(fxaa_id, "FXAA",
-        "Smooths jagged edges in the finished picture. It costs less than MSAA, but softens the picture a little. "
-        "The CRT screen filter doesn't use it.");
+    graphics.add_enum_option(edge_smoothing_id, "Edge Smoothing",
+        "Smooths jagged edges in the finished picture. It costs less than MSAA, and works with it.<br/><br/>"
+        "<b>FXAA</b>: the fastest, but softens the picture a little. The CRT screen filter doesn't use it.<br/>"
+        "<b>SMAA</b>: cleaner edges, and the rest of the picture stays sharp.",
+        edge_smoothing_options, 0);
+    graphics.add_bool_option(auto_resolution_id, "Automatic Resolution",
+        "Lowers the resolution while the game takes too long to draw, and raises it again when there's time. "
+        "Only when <b>Resolution</b> is set to Auto.");
+    graphics.add_bool_option(calm_textures_id, "Calmer Distant Textures",
+        "Keeps the ground and walls far away from shimmering as the camera moves. Up close nothing changes.");
+    graphics.add_enum_option(ambient_occlusion_id, "Ambient Occlusion",
+        "Soft shadows in corners and where things meet the ground.", bloom_options, 0);
+    graphics.add_enum_option(glow_id, "Glow",
+        "Explosions and pickups light up the ground and walls around them.", bloom_options, 0);
+    graphics.add_number_option(field_of_view_id, "Field of View",
+        "How much the camera takes in, in degrees from top to bottom. The game's own is 50. "
+        "Higher shows more and makes everything smaller. Netplay always uses 50.", 40, 75, 1, 0, false, 50);
+    graphics.add_enum_option(color_look_id, "Color Look",
+        "Changes the picture's colors as a whole. Brightness, Contrast, Gamma and Saturation are applied after it.",
+        color_look_options, 0);
     graphics.add_enum_option(sharpen_id, "Sharpen",
         "Makes fine detail stand out more. Only without a screen filter.", bloom_options, 0);
-    graphics.add_enum_option(screen_filter_id, "Screen Filter", "", screen_filter_options, 0);
+    graphics.add_enum_option(screen_filter_id, "Screen Filter",
+        "<b>CRT</b>, <b>Scanlines</b> and <b>LCD</b> look like old screens. <b>xBR</b> redraws the N64's pixels with "
+        "smooth slopes, and is best with Resolution set to Original.", screen_filter_options, 0);
     graphics.add_enum_option(bloom_id, "Bloom", "", bloom_options, 0);
     graphics.add_enum_option(vignette_id, "Vignette", "Darkens the picture toward its corners.", bloom_options, 0);
     graphics.add_number_option(brightness_id, "Brightness", "How bright the picture is.", 50, 150, 1, 0, true, 100);
@@ -194,12 +235,12 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     namespace options = recompui::config::graphics::options;
     recompui::config::set_option_order(recompui::config::graphics::id, {
         // The window and what's in it.
-        options::wm_option, options::res_option, options::ds_option, options::ar_option, options::hr_option,
-        options::rr_option, options::rr_manual_value, show_fps_id, terrain_distance_id, object_distance_id,
+        options::wm_option, options::res_option, auto_resolution_id, options::ds_option, options::ar_option, options::hr_option,
+        options::rr_option, options::rr_manual_value, show_fps_id, field_of_view_id, terrain_distance_id, object_distance_id,
         // How clean the picture is.
-        options::msaa_option, fxaa_id, texture_filtering_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
+        options::msaa_option, edge_smoothing_id, texture_filtering_id, calm_textures_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
         // How it looks.
-        screen_filter_id, bloom_id, vignette_id, brightness_id, contrast_id, gamma_id, saturation_id,
+        color_look_id, ambient_occlusion_id, glow_id, bloom_id, vignette_id, screen_filter_id, brightness_id, contrast_id, gamma_id, saturation_id,
         // What draws it.
         options::api_option, options::hpfb_option, "gpu_driver",
         "frame_generation", "lsfg_multiplier", "lsfg_quality",
@@ -247,6 +288,20 @@ uint32_t bmh::config::get_terrain_distance() {
     return graphics_options_added ? std::min(enum_value(terrain_distance_id), 2u) : 0;
 }
 
+float bmh::config::get_field_of_view() {
+    // The angle ends up in the game's memory, which has to be the same for both players online.
+    if (shared_settings_in_use() != nullptr) {
+        return 50.0f;
+    }
+    return graphics_options_added
+        ? (float)std::clamp(std::get<double>(recompui::config::get_graphics_config().get_option_value(field_of_view_id)), 40.0, 75.0)
+        : 50.0f;
+}
+
+uint32_t bmh::config::get_glow() {
+    return graphics_options_added ? std::min(enum_value(glow_id), 2u) : 0;
+}
+
 uint32_t bmh::config::get_bloom() {
     if (!graphics_options_added) {
         return 0;
@@ -263,7 +318,8 @@ void bmh::config::apply_frame_options() {
     static constexpr float sharpen[3] = { 0.0f, 0.2f, 0.45f };
     static constexpr float vignette[3] = { 0.0f, 0.15f, 0.3f };
     RT64::PictureSettings picture;
-    picture.fxaa = std::get<bool>(recompui::config::get_graphics_config().get_option_value(fxaa_id));
+    picture.edgeSmoothing = static_cast<RT64::EdgeSmoothing>(std::min(enum_value(edge_smoothing_id), 2u));
+    picture.colorLook = static_cast<RT64::ColorLook>(std::min(enum_value(color_look_id), 5u));
     picture.sharpen = sharpen[std::min(enum_value(sharpen_id), 2u)];
     picture.vignette = vignette[std::min(enum_value(vignette_id), 2u)];
     picture.brightness = percent_value(brightness_id);
@@ -271,6 +327,10 @@ void bmh::config::apply_frame_options() {
     picture.gamma = percent_value(gamma_id);
     picture.saturation = percent_value(saturation_id);
     RT64::setPictureSettings(picture);
+    static constexpr float occlusion[3] = { 0.0f, 2.4f, 4.8f };
+    RT64::setAmbientOcclusion(occlusion[std::min(enum_value(ambient_occlusion_id), 2u)]);
+    RT64::setCalmTextures(std::get<bool>(recompui::config::get_graphics_config().get_option_value(calm_textures_id)));
+    RT64::setAutomaticResolution(std::get<bool>(recompui::config::get_graphics_config().get_option_value(auto_resolution_id)));
     RT64::setSmoothTextures(enum_value(texture_filtering_id) == 1);
     RT64::setSmoothRects(std::get<bool>(recompui::config::get_graphics_config().get_option_value(smooth_hud_id)),
         std::get<bool>(recompui::config::get_graphics_config().get_option_value(smooth_menus_id)));

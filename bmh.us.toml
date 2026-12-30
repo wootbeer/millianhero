@@ -257,6 +257,12 @@ func = "us_func_800821E0"
 before_vram = 0x8008228C
 text = "ctx->f6.fl = bmh_far_plane(ctx->f6.fl); // bmh: how far the camera sees"
 
+# Field of View: the angle guPerspective gets for the scene, just before the call.
+[[patches.hook]]
+func = "us_func_800821E0"
+before_vram = 0x800822B4
+text = "ctx->r6 = bmh_field_of_view((int32_t)ctx->r6); // bmh: field of view"
+
 # Objects are only drawn in a box around the point the camera looks at (each
 # level's own), and their shadows in a smaller one: too narrow in widescreen.
 # Both flags are only for drawing, and only objects near enough to exist have

@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- Graphics tab: Edge Smoothing (FXAA, or the cleaner SMAA), in place of the FXAA switch. FXAA has to be picked again.
+- Graphics tab: Ambient Occlusion, soft shading in corners and under things (Off, Low, High).
+- Graphics tab: Glow, light from explosions and pickups on what's around them (Off, Low, High).
+- Graphics tab: Field of View, 40 to 75 degrees, 50 being the game's own. Netplay always uses 50.
+- Graphics tab: Automatic Resolution, which lowers the resolution while the graphics card can't keep up.
+- Graphics tab: Calmer Distant Textures, less shimmer in the distance.
+- Graphics tab: Color Look (Vivid, Warm, Cool, Cinematic, Muted), and an xBR screen filter.
 - A background for the launcher: a slowly drifting starfield with a planet and a moon.
 - The launcher has one Start Game and one Netplay for all versions: with more than one ROM loaded, flags above them
   pick the version, and the last pick is remembered. Its title is Millian Hero.
@@ -14,7 +21,7 @@
 - Graphics tab: Show FPS, how many frames a second reach the screen.
 - Graphics tab: Smooth Menus and Smooth HUD, bilinear filtering for just the menus or just the HUD.
 - Graphics tab: Texture Filtering (N64 or Smooth), 2D Art and Picture Scaling
-  (sharp or smooth menu images and picture), FXAA, Sharpen, Vignette,
+  (sharp or smooth menu images and picture), Sharpen, Vignette,
   Brightness, Contrast, Gamma and Saturation. They can be changed
   while playing, and the defaults look as before.
 - Sound tab: Headphones, Echo, Deep Bass and Night Mode (quiet sounds louder,
