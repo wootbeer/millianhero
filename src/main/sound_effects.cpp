@@ -110,20 +110,23 @@ namespace {
         }
     };
 
-    // Deep Bass: what's under 90 Hz is a little louder, but not the rumble
-    // under 30 Hz, which is more felt than heard and too much on a subwoofer.
+    // Deep Bass: a little more around 80 Hz, the body of drums and bass lines.
+    // An octave lower, where a subwoofer takes over, almost none: the game's
+    // music is strong there already, and any more of it booms.
     struct Bass {
-        float once[2]{}, twice[2]{}, rumble[2]{};
+        float low[2]{}, band[2]{};
 
         void run(float* s, size_t frames, float rate, float more) {
-            const float step = 1.0f - std::exp(-2.0f * pi * 90.0f / rate);
-            const float rumble_step = 1.0f - std::exp(-2.0f * pi * 30.0f / rate);
+            constexpr float narrow = 1 / 1.2f;
+            const float g = std::tan(pi * 80.0f / rate);
+            const float a = 1 / (1 + g * (g + narrow));
             for (size_t i = 0; i < frames; i++, s += 2) {
                 for (int c = 0; c < 2; c++) {
-                    once[c] += (s[c] - once[c]) * step + tiny;
-                    twice[c] += (once[c] - twice[c]) * step;
-                    rumble[c] += (twice[c] - rumble[c]) * rumble_step;
-                    s[c] += (twice[c] - rumble[c]) * more;
+                    const float middle = a * (band[c] + g * (s[c] - low[c])) + tiny;
+                    const float under = low[c] + g * middle;
+                    band[c] = 2 * middle - band[c];
+                    low[c] = 2 * under - low[c];
+                    s[c] += middle * narrow * more;
                 }
             }
         }
@@ -199,7 +202,7 @@ void bmh::config::add_sound_effect_options(recomp::config::Config& sound) {
     sound.add_bool_option(headphones_id, "Headphones",
         "For playing with headphones: sounds at the sides seem to come from around you instead of from one ear.");
     sound.add_enum_option(echo_id, "Echo", "Adds the echo of a large room to the music and sounds.", strengths, 0);
-    sound.add_enum_option(bass_id, "Deep Bass", "Makes the lowest sounds louder.", strengths, 0);
+    sound.add_enum_option(bass_id, "Deep Bass", "Makes the bass a little louder.", strengths, 0);
     sound.add_bool_option(night_id, "Night Mode",
         "Makes quiet sounds louder and loud ones quieter, to play at a low volume.");
     options_added = true;
@@ -215,7 +218,7 @@ void bmh::config::apply_sound_effects(float* samples, size_t frames, uint32_t ra
         return;
     }
     static constexpr float echo_loud[3] = { 0, 0.10f, 0.20f };
-    static constexpr float bass_more[3] = { 0, 0.35f, 0.7f };
+    static constexpr float bass_more[3] = { 0, 0.12f, 0.26f }; // 1 and 2 dB
     const bool headphones = on(headphones_id), night = on(night_id);
     const uint32_t echo = strength(echo_id), bass = strength(bass_id);
 
