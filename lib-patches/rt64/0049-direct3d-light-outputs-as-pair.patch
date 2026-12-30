@@ -1,0 +1,129 @@
+diff --git a/src/render/rt64_raster_shader.cpp b/src/render/rt64_raster_shader.cpp
+index 280ef50..e54a2c0 100644
+--- a/src/render/rt64_raster_shader.cpp
++++ b/src/render/rt64_raster_shader.cpp
+@@ -257,7 +257,7 @@ namespace RT64 {
+         vss << std::string_view(RenderParamsText, sizeof(RenderParamsText));
+         vss << "RenderParams getRenderParams() {" + renderParamsCode + "; return rp; }";
+         vss <<
+-            "void RasterVS(const RenderParams, in float4, in float2, in float4, in uint, out float4, out float2, out float4, out float4, out float4, out uint);"
++            "void RasterVS(const RenderParams, in float4, in float2, in float4, in uint, out float4, out float2, out float4, out float4, out float4, out uint2);"
+             "[shader(\"vertex\")]"
+             "void VSMain("
+             "   in float4 iPosition : POSITION,"
+@@ -268,7 +268,7 @@ namespace RT64 {
+             "   out float2 oUV : TEXCOORD,"
+             "   out float4 oSmoothColor : COLOR0,"
+             "   out float4 oShadeNormal : TEXCOORD1,"
+-            "   nointerpolation out uint oShadeLights : TEXCOORD2";
++            "   nointerpolation out uint2 oShadeLights : TEXCOORD2";
+ 
+         if (!desc.flags.smoothShade) {
+             vss << ", out float4 oFlatColor : COLOR1) {";
+@@ -286,14 +286,14 @@ namespace RT64 {
+         pss << std::string_view(RenderParamsText, sizeof(RenderParamsText));
+         pss << "RenderParams getRenderParams() {" + renderParamsCode + "; return rp; }";
+         pss <<
+-            "bool RasterPS(const RenderParams, float4, float2, float4, float4, float4, uint, bool, out float4, out float4);"
++            "bool RasterPS(const RenderParams, float4, float2, float4, float4, float4, uint2, bool, out float4, out float4);"
+             "[shader(\"pixel\")]"
+             "void PSMain("
+             "  in float4 vertexPosition : SV_POSITION"
+             ", in float2 vertexUV : TEXCOORD"
+             ", in float4 vertexSmoothColor : COLOR0"
+             ", in float4 vertexShadeNormal : TEXCOORD1"
+-            ", nointerpolation in uint vertexShadeLights : TEXCOORD2";
++            ", nointerpolation in uint2 vertexShadeLights : TEXCOORD2";
+ 
+         if (!desc.flags.smoothShade) {
+             pss << ", nointerpolation in float4 vertexFlatColor : COLOR1";
+diff --git a/src/shaders/PixelLighting.hlsli b/src/shaders/PixelLighting.hlsli
+index f391a5c..6fd6efa 100644
+--- a/src/shaders/PixelLighting.hlsli
++++ b/src/shaders/PixelLighting.hlsli
+@@ -17,11 +17,11 @@ float3 pixelLight(const RSPLight light, float3 normal) {
+     return (lightLength > 0.0f) ? max(dot(normal, light.posDir / lightLength), 0.0f) * light.col : 0.0f;
+ }
+ 
+-// shadeNormal: the blended normal, and how long the normals at the corners are. lights: from RSPProcessCS.
++// shadeNormal: the blended normal, and how long the normals at the corners are. lights: the first one, and how many.
+ // There are no loops, for the shader optimizer's sake (see TextureSampler.hlsli).
+-float3 pixelLighting(StructuredBuffer<RSPLight> lightVector, float4 shadeNormal, uint lights) {
+-    const uint lightIndex = lights & 0xFFFF;
+-    const uint lightCount = lights >> 16;
++float3 pixelLighting(StructuredBuffer<RSPLight> lightVector, float4 shadeNormal, uint2 lights) {
++    const uint lightIndex = lights.x;
++    const uint lightCount = lights.y;
+     const float normalLength = length(shadeNormal.xyz);
+     const float3 normal = (normalLength > 0.0f) ? shadeNormal.xyz * (shadeNormal.w / normalLength) : 0.0f;
+     float3 color = lightVector[lightIndex + lightCount - 1].col;
+diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
+index ef2a898..36202b9 100644
+--- a/src/shaders/RasterPS.hlsl
++++ b/src/shaders/RasterPS.hlsl
+@@ -47,7 +47,7 @@ float sampleBackgroundDepth(int2 pixelPos, uint sampleCount) {
+ #endif
+ 
+ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float2 vertexUV, float4 vertexSmoothColor, float4 vertexFlatColor,
+-    float4 vertexShadeNormal, uint vertexShadeLights, bool isFrontFace, out float4 resultColor, out float4 resultAlpha) 
++    float4 vertexShadeNormal, uint2 vertexShadeLights, bool isFrontFace, out float4 resultColor, out float4 resultAlpha) 
+ {
+     const OtherMode otherMode = { rp.omL, rp.omH };
+ #if defined(DYNAMIC_RENDER_PARAMS)
+@@ -165,7 +165,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+     
+     // Color combiner.
+     float4 shadeColor = vertexColor;
+-    if (renderFlagSmoothShade(rp.flags) && (vertexShadeLights != 0)) {
++    if (renderFlagSmoothShade(rp.flags) && (vertexShadeLights.y != 0)) {
+         shadeColor.rgb = pixelLighting(gShadeLights, vertexShadeNormal, vertexShadeLights);
+     }
+ 
+@@ -290,7 +290,7 @@ void PSMain(
+     , in float2 vertexUV : TEXCOORD
+     , in float4 vertexSmoothColor : COLOR0
+     , in float4 vertexShadeNormal : TEXCOORD1
+-    , nointerpolation in uint vertexShadeLights : TEXCOORD2
++    , nointerpolation in uint2 vertexShadeLights : TEXCOORD2
+ #if defined(DYNAMIC_RENDER_PARAMS) || defined(VERTEX_FLAT_COLOR)
+     , nointerpolation in float4 vertexFlatColor : COLOR1
+ #endif
+diff --git a/src/shaders/RasterVS.hlsl b/src/shaders/RasterVS.hlsl
+index 14e08ae..e41b9f5 100644
+--- a/src/shaders/RasterVS.hlsl
++++ b/src/shaders/RasterVS.hlsl
+@@ -11,7 +11,7 @@
+ 
+ [[vk::push_constant]] ConstantBuffer<RasterParams> gConstants : register(b0, space0);
+ 
+-LIBRARY_EXPORT void RasterVS(const RenderParams rp, in float4 iPosition, in float2 iUV, in float4 iColor, in uint iVertexIndex, out float4 oPosition, out float2 oUV, out float4 oSmoothColor, out float4 oFlatColor, out float4 oShadeNormal, out uint oShadeLights) {
++LIBRARY_EXPORT void RasterVS(const RenderParams rp, in float4 iPosition, in float2 iUV, in float4 iColor, in uint iVertexIndex, out float4 oPosition, out float2 oUV, out float4 oSmoothColor, out float4 oFlatColor, out float4 oShadeNormal, out uint2 oShadeLights) {
+     float4 ndcPos = iPosition;
+     
+     // Skip any sort of transformation on the coordinates when rendering rects.
+@@ -38,13 +38,14 @@ LIBRARY_EXPORT void RasterVS(const RenderParams rp, in float4 iPosition, in floa
+     oSmoothColor = iColor;
+     oFlatColor = iColor;
+ 
+-    // The normal and lights for lighting each pixel.
++    // The normal and lights (the first one and how many) for lighting each pixel. The lights are a pair because the
++    // Direct3D compiler refuses single numbers as outputs in the library shaders (RasterShader::generateShaderText()).
+     oShadeNormal = 0.0f;
+     oShadeLights = 0;
+     if (renderFlagSmoothShade(rp.flags) && !renderFlagRect(rp.flags) && (instanceRenderIndices[gConstants.renderIndex].pixelLighting != 0)) {
+         const float4 shadeNormal = asfloat(gShadeNormals.Load4(iVertexIndex * 16));
+         oShadeNormal = float4(shadeNormal.xyz, length(shadeNormal.xyz));
+-        oShadeLights = uint(shadeNormal.w);
++        oShadeLights = uint2(uint(shadeNormal.w) & 0xFFFF, uint(shadeNormal.w) >> 16);
+     }
+ }
+ 
+@@ -67,7 +68,7 @@ void VSMain(
+     , out float2 oUV : TEXCOORD
+     , out float4 oSmoothColor : COLOR0
+     , out float4 oShadeNormal : TEXCOORD1
+-    , nointerpolation out uint oShadeLights : TEXCOORD2
++    , nointerpolation out uint2 oShadeLights : TEXCOORD2
+ #if defined(DYNAMIC_RENDER_PARAMS) || defined(VERTEX_FLAT_COLOR)
+     , out float4 oFlatColor : COLOR1
+ #endif
