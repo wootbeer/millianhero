@@ -53,6 +53,16 @@ namespace {
         {2, "Smooth", "Smooth"},
     };
 
+    const std::string smooth_menus_id = "smooth_menus";
+    const std::string smooth_hud_id = "smooth_hud";
+
+    const std::string object_distance_id = "object_distance";
+    const std::vector<recomp::config::ConfigOptionEnumOption> object_distance_options = {
+        {0, "Original", "Original"},
+        {1, "Far", "Far"},
+        {2, "Farthest", "Farthest"},
+    };
+
     const std::string picture_scaling_id = "picture_scaling"; // RT64::UserConfiguration::Filtering
     const std::vector<recomp::config::ConfigOptionEnumOption> picture_scaling_options = {
         {0, "Sharp", "Sharp"},
@@ -110,6 +120,16 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         "their pixels, <recomp-color primary>Smooth</recomp-color> blends them, and <recomp-color primary>Mixed</recomp-color> "
         "blends only the ones the game stretches.",
         art_2d_options, 1);
+    graphics.add_bool_option(smooth_menus_id, "Smooth Menus",
+        "Bilinear filtering for the title screen, menus, maps and text, whatever 2D Art is set to.");
+    graphics.add_bool_option(smooth_hud_id, "Smooth HUD",
+        "Bilinear filtering for the health, score, gems and bombs on screen while playing, whatever 2D Art is set to.");
+    graphics.add_enum_option(object_distance_id, "Object Draw Distance",
+        "How far away items, enemies, trees and other objects appear. <recomp-color primary>Far</recomp-color> is twice "
+        "the game's own distance and <recomp-color primary>Farthest</recomp-color> as far as the level can be seen. The "
+        "ones further than the game's own distance stand still until you come nearer, so it plays the same. "
+        "Online, the host's setting is used.",
+        object_distance_options, 0);
     graphics.add_enum_option(picture_scaling_id, "Picture Scaling",
         "How the finished picture is fitted to the window. It shows most at a low resolution. "
         "<recomp-color primary>Sharp</recomp-color> has hard pixels of uneven size, <recomp-color primary>Smooth</recomp-color> "
@@ -163,9 +183,9 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     recompui::config::set_option_order(recompui::config::graphics::id, {
         // The window and what's in it.
         options::wm_option, options::res_option, options::ds_option, options::ar_option, options::hr_option,
-        options::rr_option, options::rr_manual_value,
+        options::rr_option, options::rr_manual_value, object_distance_id,
         // How clean the picture is.
-        options::msaa_option, fxaa_id, texture_filtering_id, art_2d_id, picture_scaling_id, sharpen_id, texture_packs_id,
+        options::msaa_option, fxaa_id, texture_filtering_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
         // How it looks.
         screen_filter_id, bloom_id, vignette_id, brightness_id, contrast_id, gamma_id, saturation_id,
         // What draws it.
@@ -197,6 +217,13 @@ uint32_t bmh::config::get_screen_filter() {
     return std::get<uint32_t>(recompui::config::get_graphics_config().get_option_value(screen_filter_id));
 }
 
+uint32_t bmh::config::get_object_distance() {
+    if (const SharedSettings* s = shared_settings_in_use()) {
+        return s->object_distance;
+    }
+    return graphics_options_added ? std::min(enum_value(object_distance_id), 2u) : 0;
+}
+
 uint32_t bmh::config::get_bloom() {
     if (!graphics_options_added) {
         return 0;
@@ -222,6 +249,8 @@ void bmh::config::apply_frame_options() {
     picture.saturation = percent_value(saturation_id);
     RT64::setPictureSettings(picture);
     RT64::setSmoothTextures(enum_value(texture_filtering_id) == 1);
+    RT64::setSmoothRects(std::get<bool>(recompui::config::get_graphics_config().get_option_value(smooth_hud_id)),
+        std::get<bool>(recompui::config::get_graphics_config().get_option_value(smooth_menus_id)));
     RT64::setUpscale2D(static_cast<RT64::UserConfiguration::Upscale2D>(std::min(enum_value(art_2d_id), 2u)));
     RT64::setPictureScaling(static_cast<RT64::UserConfiguration::Filtering>(std::min(enum_value(picture_scaling_id), 2u)));
 }

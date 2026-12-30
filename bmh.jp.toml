@@ -760,3 +760,26 @@ value = 0x24060000 # bmh: black
 func = "jp_ovl_15C560_803313B0"
 vram = 0x803313D0
 value = 0x24070000 # bmh: black
+
+# Object Draw Distance (src/game/object_distance.cpp): forget the sleeping
+# objects as a level's are set up; keep the ones asleep from being taken away;
+# add more after the game's own; and don't run the ones asleep.
+[[patches.hook]]
+func = "jp_func_800261AC"
+before_vram = 0x800261AC
+text = "bmh_objects_reset(); // bmh: object distance"
+
+[[patches.hook]]
+func = "jp_func_80026458"
+before_vram = 0x80026524
+text = "if (bmh_object_kept(rdram, MEM_W(0x44, ctx->r29))) { goto L_80026694; } // bmh: object distance"
+
+[[patches.hook]]
+func = "jp_func_80026458"
+before_vram = 0x80026CBC
+text = "bmh_objects_far(rdram, ctx); // bmh: object distance"
+
+[[patches.hook]]
+func = "jp_func_8002B064"
+before_vram = 0x8002B0A4
+text = "if (bmh_object_asleep(rdram, MEM_W(0x1C, ctx->r29))) { goto L_8002B1B4; } // bmh: object distance"

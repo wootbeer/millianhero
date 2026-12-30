@@ -115,6 +115,16 @@ namespace {
         emitted = origin;
     }
 
+    // Marks what's drawn from here on as the HUD or not, for the Graphics tab's Smooth HUD and Smooth Menus.
+    void mark(uint8_t* rdram, bool hud) {
+        gpr head = kseg0((uint32_t)MEM_W(0, kseg0(kDisplayListHead)));
+        MEM_W(0, head) = 0x00525464; // gEXEnable, as above
+        MEM_W(4, head) = 0x10000064;
+        MEM_W(8, head) = 0x6400000F; // gEXForceTrueBilerp(G_EX_BILERP_HUD or NONE)
+        MEM_W(12, head) = hud ? 3 : 0;
+        MEM_W(0, kseg0(kDisplayListHead)) = (int32_t)((uint32_t)head + 16);
+    }
+
     // Calls a game function with arguments past a0-a3 on the stack.
     template <typename F>
     void with_stack_args(recomp_context* ctx, F&& fill_and_call) {
@@ -131,9 +141,9 @@ namespace {
 }
 
 extern "C" void bmh_hud_begin(uint8_t* rdram, void* ctx) {
-    (void)rdram;
     (void)ctx;
     in_hud = true;
+    mark(rdram, true);
 }
 
 extern "C" void bmh_hud_element(uint8_t* rdram, void* ctx, int x) {
@@ -179,6 +189,11 @@ extern "C" void bmh_hud_end(uint8_t* rdram, void* ctx) {
     emit(rdram, kOriginNone);
     in_hud = false;
     score_digits = 0;
+    // The rest of the results is drawn next, beside the score. RT64 forgets the mark after each picture.
+    const Places* at = places();
+    if (at == nullptr || MEM_W(0, kseg0(at->score)) <= 0) {
+        mark(rdram, false);
+    }
 }
 
 int bmh::hud::slide(uint8_t* rdram) {

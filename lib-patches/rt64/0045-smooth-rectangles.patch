@@ -1,0 +1,82 @@
+diff --git a/include/rt64_extended_gbi.h b/include/rt64_extended_gbi.h
+index a4fadc2..ad5e7b8 100644
+--- a/include/rt64_extended_gbi.h
++++ b/include/rt64_extended_gbi.h
+@@ -113,6 +113,8 @@
+ #define G_EX_BILERP_NONE            0x0
+ #define G_EX_BILERP_ONLY            0x1
+ #define G_EX_BILERP_ALL             0x2
++// Recomp: the rectangles from here on are the HUD, which has its own setting (setSmoothRects).
++#define G_EX_BILERP_HUD             0x3
+ 
+ #define G_EX_ASPECT_AUTO            0x0
+ #define G_EX_ASPECT_STRETCH         0x1
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index 0596bfe..b885ddb 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -840,6 +840,8 @@ namespace RT64 {
+         const bool warningsEnabled = ext.userConfig->developerMode;
+         const bool linearFiltering = !ext.userConfig->threePointFiltering;
+         const bool smoothTextures = getSmoothTextures();
++        const bool smoothHudRects = getSmoothRects(true);
++        const bool smoothOtherRects = getSmoothRects(false);
+         const size_t callTileCount = workload.drawData.callTiles.size();
+         for (size_t t = 0; t < callTileCount; t++) {
+             DrawCallTile &callTile = workload.drawData.callTiles[t];
+@@ -1039,7 +1041,8 @@ namespace RT64 {
+                     const bool oneCycleHardwareBug = (callDesc.otherMode.cycleType() == G_CYC_1CYCLE);
+                     auto &flags = shaderDesc.flags;
+                     flags.rect = (proj.type == Projection::Type::Rectangle);
+-                    flags.linearFiltering = linearFiltering || forceLinearFiltering || smoothFiltering;
++                    const bool smoothRect = flags.rect && ((callDesc.extendedFlags.forceTrueBilerp == G_EX_BILERP_HUD) ? smoothHudRects : smoothOtherRects);
++                    flags.linearFiltering = linearFiltering || forceLinearFiltering || smoothFiltering || smoothRect;
+                     flags.usesTexture0 = callDesc.colorCombiner.usesTexture(callDesc.otherMode, 0, oneCycleHardwareBug);
+                     flags.usesTexture1 = callDesc.colorCombiner.usesTexture(callDesc.otherMode, 1, oneCycleHardwareBug);
+                     flags.blenderApproximation = static_cast<unsigned>(blenderEmuReqs.approximateEmulation);
+@@ -1051,7 +1054,7 @@ namespace RT64 {
+                     flags.upscaleLOD = usesLOD && (scaleLOD || callDesc.extendedFlags.forceScaleLOD);
+                     
+                     // Set whether the texture coordinates should be scaled or not based on the current configuration mode and the extended GBI flags.
+-                    const bool forcedUpscale2D = (flags.rect == 0) || (upscale2D == UserConfiguration::Upscale2D::All) || callDesc.extendedFlags.forceUpscale2D;
++                    const bool forcedUpscale2D = (flags.rect == 0) || (upscale2D == UserConfiguration::Upscale2D::All) || callDesc.extendedFlags.forceUpscale2D || smoothRect;
+                     const bool upscaleIfScaledRect = (upscale2D == UserConfiguration::Upscale2D::ScaledOnly) && flags.rect && !callDesc.identityRectScale();
+                     flags.upscale2D = forcedUpscale2D || upscaleIfScaledRect;
+ 
+diff --git a/src/render/rt64_screen_filter.h b/src/render/rt64_screen_filter.h
+index 7902413..ca8a400 100644
+--- a/src/render/rt64_screen_filter.h
++++ b/src/render/rt64_screen_filter.h
+@@ -58,4 +58,9 @@ namespace RT64 {
+     UserConfiguration::Upscale2D getUpscale2D();
+     void setSmoothTextures(bool smooth);
+     bool getSmoothTextures();
++
++    // Whether rectangles (2D images) are always filtered: the ones the game
++    // marks as its HUD (G_EX_BILERP_HUD), and all the others.
++    void setSmoothRects(bool hud, bool others);
++    bool getSmoothRects(bool hud);
+ };
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index 1a6915d..bbd23f0 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -82,6 +82,18 @@ namespace RT64 {
+         return smoothTextures.load(std::memory_order_relaxed);
+     }
+ 
++    static std::atomic<bool> smoothHudRects{ false };
++    static std::atomic<bool> smoothOtherRects{ false };
++
++    void setSmoothRects(bool hud, bool others) {
++        smoothHudRects.store(hud, std::memory_order_relaxed);
++        smoothOtherRects.store(others, std::memory_order_relaxed);
++    }
++
++    bool getSmoothRects(bool hud) {
++        return (hud ? smoothHudRects : smoothOtherRects).load(std::memory_order_relaxed);
++    }
++
+     // The first level's height: the N64's lines, whatever the resolution.
+     static const uint32_t BloomHeight = 240;
+ 

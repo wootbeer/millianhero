@@ -60,6 +60,7 @@ namespace bmh::config {
         uint32_t cheats[kSharedCheats] = {}; // each Cheats and Hacks option's value (bmh::cheats::list())
         uint32_t color[4] = {};     // each port's player's Color
         uint32_t hue[4] = {};       // and Custom Hue
+        uint32_t object_distance = 0; // get_object_distance()
         uint32_t english_text = 0;  // English Text, if the host has the USA ROM for it
     };
     // This PC's (its Player 1 and 2 Colors in color[0] and [1]).
@@ -78,6 +79,10 @@ namespace bmh::config {
     // recompui::config::finalize().
     void add_touch_options(recomp::config::Config& touch);
 #endif
+
+    // Object Draw Distance: 0 the game's own, 1 twice as far, 2 to where the
+    // level's fog ends (src/game/object_distance.cpp).
+    uint32_t get_object_distance();
 
     // Screen Filter, Bloom and Texture Packs at the end of the Graphics tab
     // (src/main/graphics_config.cpp).

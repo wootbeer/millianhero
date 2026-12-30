@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Graphics tab: Object Draw Distance (Original, Far, Farthest), for items, enemies, trees and other objects to
+  appear from further away. The far ones stand still until the game would have made them, so it plays the same.
+  Netplay uses the host's setting.
+- Graphics tab: Smooth Menus and Smooth HUD, bilinear filtering for just the menus or just the HUD.
 - Graphics tab: Texture Filtering (N64 or Smooth), 2D Art and Picture Scaling
   (sharp or smooth menu images and picture), FXAA, Sharpen, Vignette,
   Brightness, Contrast, Gamma and Saturation. They can be changed

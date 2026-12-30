@@ -218,7 +218,7 @@ void bmh::config::apply_sound_effects(float* samples, size_t frames, uint32_t ra
         return;
     }
     static constexpr float echo_loud[3] = { 0, 0.10f, 0.20f };
-    static constexpr float bass_more[3] = { 0, 0.12f, 0.26f }; // 1 and 2 dB
+    static constexpr float bass_more[3] = { 0, 0.06f, 0.19f }; // 0.5 and 1.5 dB
     const bool headphones = on(headphones_id), night = on(night_id);
     const uint32_t echo = strength(echo_id), bass = strength(bass_id);
 
