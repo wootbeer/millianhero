@@ -331,7 +331,7 @@ void bmh::config::apply_frame_options() {
         return;
     }
     static constexpr float sharpen[3] = { 0.0f, 0.2f, 0.45f };
-    static constexpr float vignette[3] = { 0.0f, 0.15f, 0.3f };
+    static constexpr float vignette[3] = { 0.0f, 0.075f, 0.15f };
     RT64::PictureSettings picture;
     picture.edgeSmoothing = static_cast<RT64::EdgeSmoothing>(std::min(enum_value(edge_smoothing_id), 2u));
     picture.colorLook = static_cast<RT64::ColorLook>(std::min(enum_value(color_look_id), 5u));

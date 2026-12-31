@@ -1,4 +1,4 @@
-// The intro's scenery in widescreen. Its sets are models made for a 4:3 view
+// The scenery of the intro and other scenes in widescreen. Their sets are models made for a 4:3 view
 // and end just outside it: the sea was cut along the view's edges, the sky
 // behind Bomberman's fall is a quarter of a dome, and the control room has no
 // wall behind the camera. Past them the picture was black.
@@ -8,6 +8,9 @@
 //   around it is drawn a second time, wider, behind the first.
 // - The quarter dome: its mirror image is drawn beside it.
 // - The control room: walls, floor, ceiling and desks go on past the open end.
+// - Bomber Base's hub, in the scene after Area 1: it has no front, so its side
+//   walls and floor go on there. Its desk was cut off at the picture's bottom
+//   edge, too near the camera, where a TV didn't show it: it no longer is.
 //
 // No hook of its own: bmh_frame_built (overlay_loader.cpp) calls it with each
 // frame's finished display list, and the calls of these models' lists are
@@ -34,10 +37,10 @@ namespace {
     constexpr uint32_t kMemory = 0x80C00000;
     constexpr uint32_t kMemoryEnd = 0x80D00000;
 
-    enum class Fix { SeaSides, WiderDome, MirroredDome, RoomEnd };
+    enum class Fix { SeaSides, WiderDome, MirroredDome, RoomEnd, HubFront, HubDesk };
     struct Model {
         uint32_t commands; // in its list, the end included
-        uint64_t hash;     // FNV-1a over their words
+        uint64_t hash;     // FNV-1a over their words, addresses counted from the list
         Fix fix;
     };
     constexpr Model kSets[] = {
@@ -46,6 +49,11 @@ namespace {
         { 42, 0xB6ED9B49E993FD2Aull, Fix::MirroredDome },
         { 298, 0x6580156D6C6C33A1ull, Fix::RoomEnd }, // two files, for two shots
         { 298, 0xEDAB5A282C298F11ull, Fix::RoomEnd },
+        { 179, 0x7C4CD3E50F8F961Cull, Fix::HubFront },
+        { 59, 0x89C016BE142AF579ull, Fix::HubFront },
+        { 179, 0xFF65C03DE402D77Eull, Fix::HubFront },
+        { 59, 0x4D44D90EC7E53E65ull, Fix::HubFront },
+        { 403, 0x22160D9F8D4EC1E3ull, Fix::HubDesk },
     };
 
     constexpr float kWider = 3.0f;       // the dome behind the sea's: enough for 32:9
@@ -54,6 +62,8 @@ namespace {
     constexpr int kSeaBack = -3000;      // its far edge, inside the dome
     constexpr int kRoomOpen = 860;       // the room's walls end from here on
     constexpr int kRoomLonger = 1500;
+    constexpr int kHubWall = 780;        // the hub's side walls, open at z = 0
+    constexpr int kHubLonger = 3000;
 
     struct Vertex {
         int x, y, z, s, t;
@@ -66,7 +76,7 @@ namespace {
     };
 
     uint32_t memory_used = 0;
-    std::map<uint64_t, uint32_t> made; // by hash: the list made (0: it couldn't be)
+    std::map<std::pair<uint64_t, uint32_t>, uint32_t> made; // by hash and list: the one made (0: it couldn't be)
 
     gpr kseg0(uint32_t address) {
         return (gpr)(int32_t)address;
@@ -203,6 +213,18 @@ namespace {
                 v->x = edge;
             }
         }
+        else if (fix == Fix::HubFront) {
+            if (a.z != 0 || b.z != 0 || std::abs(a.x) > kHubWall || std::abs(b.x) > kHubWall) {
+                return;
+            }
+            float s, t;
+            room_texture(a, b, c, (float)kHubLonger, s, t);
+            for (Vertex* v : { &far_a, &far_b }) {
+                v->s += (int)std::lround(s);
+                v->t += (int)std::lround(t);
+                v->z += kHubLonger;
+            }
+        }
         else {
             const bool plain = a.s == b.s && a.s == c.s && a.t == b.t && a.t == c.t; // the posts' ends
             if (a.z < kRoomOpen || b.z < kRoomOpen || plain) {
@@ -224,8 +246,15 @@ namespace {
         if (all.empty()) {
             return 0;
         }
+        // The hub's outside, to the left and right of its open front.
+        auto facing_out = [](const Triangle& t) {
+            return t.v[0].z == 0 && t.v[1].z == 0 && t.v[2].z == 0;
+        };
         auto shared = [&](const Triangle& of, const Vertex& a, const Vertex& b) {
             for (const Triangle& t : all) {
+                if (model.fix == Fix::HubFront && facing_out(t)) {
+                    continue;
+                }
                 for (int k = 0; k < 3 && &t != &of; k++) {
                     const Vertex& c = t.v[k];
                     const Vertex& d = t.v[(k + 1) % 3];
@@ -238,6 +267,13 @@ namespace {
         };
 
         Writer out(rdram);
+        if (model.fix == Fix::HubDesk) {
+            out.cmd(0x6400002F, 0); // gEXSetNearClipping: off
+            out.cmd(0x06000000, list_command);
+            out.cmd(0x6400002F, 1);
+            out.cmd(0xB8000000, 0);
+            return out.finish();
+        }
         out.cmd(0x06000000, list_command); // the model as it is
         // Then its list again for the textures, with the new triangles in place of its own.
         size_t next = 0;
@@ -265,7 +301,7 @@ namespace {
                     }
                     out.polygon(corners);
                 }
-                else {
+                else if (model.fix != Fix::HubFront || !facing_out(t)) {
                     for (int k = 0; k < 3; k++) {
                         const Vertex& a = t.v[k];
                         const Vertex& b = t.v[(k + 1) % 3];
@@ -289,7 +325,11 @@ namespace {
             }
             uint64_t hash = 0xCBF29CE484222325ull;
             for (uint32_t i = 0; i < model.commands * 2; i++) {
-                hash = (hash ^ word(rdram, list + i * 4)) * 0x100000001B3ull;
+                uint32_t value = word(rdram, list + i * 4);
+                if ((i & 1) != 0 && value >= 0x80000000u && value < 0x80800000u) {
+                    value -= list; // a stage's data can be somewhere else in another version
+                }
+                hash = (hash ^ value) * 0x100000001B3ull;
             }
             if (hash == model.hash) {
                 return &model;
@@ -322,11 +362,11 @@ void bmh::widen_intro_scenery(uint8_t* rdram) {
             if (model == nullptr) {
                 continue;
             }
-            auto it = made.find(model->hash);
+            auto it = made.find({ model->hash, list });
             if (it == made.end()) {
-                it = made.emplace(model->hash, make(rdram, list, w1, *model, segments)).first;
+                it = made.emplace(std::make_pair(model->hash, list), make(rdram, list, w1, *model, segments)).first;
                 if (std::getenv("BMH_DEBUG_LOG") != nullptr) {
-                    std::fprintf(stderr, "[BMH] intro scenery %d: list 0x%08X, %u bytes in all\n", (int)model->fix, it->second, memory_used);
+                    std::fprintf(stderr, "[BMH] scenery %d: list 0x%08X, %u bytes in all\n", (int)model->fix, it->second, memory_used);
                 }
             }
             if (it->second != 0) {

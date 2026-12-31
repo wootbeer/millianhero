@@ -10,6 +10,8 @@
 - Graphics tab: Ambient Occlusion, soft shading in corners and under things (Off, Low, High).
 - Graphics tab: Glow, light from explosions and pickups on what's around them (Off, Low, High).
 - Graphics tab: Field of View, 40 to 75 degrees, 50 being the game's own. Netplay always uses 50.
+- Graphics tab: Resolution goes up to 8x (3x, 4x, 5x, 6x and 8x are new), and Downsampling Quality works with
+  each of them, up to 16x in all.
 - Graphics tab: Automatic Resolution, which lowers the resolution while the graphics card can't keep up.
 - Graphics tab: Calmer Distant Textures, less shimmer in the distance.
 - Graphics tab: Color Look (Vivid, Warm, Cool, Cinematic, Muted), and an xBR screen filter.
@@ -116,6 +118,8 @@
   tried on a device yet.
 
 ### Fixed
+- The base's room in the scene after Area 1 was black at its open side in widescreen, and its desk was cut off at
+  the picture's bottom edge.
 - The sky shook against the scenery when the camera moved: the renderer put it at whole N64 pixels, several of
   the window's. It's now exactly where the game wants it, and the seams between its copies and rows are gone.
 - A bomb's shockwave seemed to be sucked back in at the end, above the original frame rate. The game hides it at

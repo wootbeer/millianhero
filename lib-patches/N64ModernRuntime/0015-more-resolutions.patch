@@ -1,0 +1,60 @@
+diff --git a/ultramodern/include/ultramodern/config.hpp b/ultramodern/include/ultramodern/config.hpp
+index 2f22456..513da3d 100644
+--- a/ultramodern/include/ultramodern/config.hpp
++++ b/ultramodern/include/ultramodern/config.hpp
+@@ -12,6 +12,11 @@ namespace ultramodern {
+             Original,
+             Original2x,
+             Auto,
++            Original3x,
++            Original4x,
++            Original5x,
++            Original6x,
++            Original8x,
+             OptionCount
+         };
+         enum class WindowMode {
+@@ -89,8 +94,43 @@ namespace ultramodern {
+             {ultramodern::renderer::Resolution::Original, "Original"},
+             {ultramodern::renderer::Resolution::Original2x, "Original2x"},
+             {ultramodern::renderer::Resolution::Auto, "Auto"},
++            {ultramodern::renderer::Resolution::Original3x, "Original3x"},
++            {ultramodern::renderer::Resolution::Original4x, "Original4x"},
++            {ultramodern::renderer::Resolution::Original5x, "Original5x"},
++            {ultramodern::renderer::Resolution::Original6x, "Original6x"},
++            {ultramodern::renderer::Resolution::Original8x, "Original8x"},
+         });
+ 
++        // How many times the original's 240 lines, 0 for Auto (the window's size).
++        inline int resolution_multiplier(Resolution resolution) {
++            switch (resolution) {
++                case Resolution::Original: return 1;
++                case Resolution::Original2x: return 2;
++                case Resolution::Original3x: return 3;
++                case Resolution::Original4x: return 4;
++                case Resolution::Original5x: return 5;
++                case Resolution::Original6x: return 6;
++                case Resolution::Original8x: return 8;
++                default: return 0;
++            }
++        }
++
++        // The downsampling (1, 2 or 4) that a resolution leaves room for: past this a wide picture
++        // is larger than the textures a GPU takes (16384 on a PC, 8192 on some phones).
++        inline int downsampling_for(Resolution resolution, int ds_option) {
++#if defined(__ANDROID__)
++            constexpr int most = 8;
++#else
++            constexpr int most = 16;
++#endif
++            const int multiplier = resolution_multiplier(resolution);
++            int downsampling = multiplier > 0 && ds_option > 1 ? ds_option : 1;
++            while (downsampling > 1 && multiplier * downsampling > most) {
++                downsampling /= 2;
++            }
++            return downsampling;
++        }
++
+         NLOHMANN_JSON_SERIALIZE_ENUM(ultramodern::renderer::WindowMode, {
+             {ultramodern::renderer::WindowMode::Windowed, "Windowed"},
+             {ultramodern::renderer::WindowMode::Fullscreen, "Fullscreen"}

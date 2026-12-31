@@ -1,0 +1,117 @@
+diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
+index 56ee608..05c482c 100644
+--- a/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -24,7 +24,12 @@ namespace recompui {
+         using EnumOptionVector = const std::vector<recomp::config::ConfigOptionEnumOption>;
+         static EnumOptionVector resolution_options = {
+             {ultramodern::renderer::Resolution::Original, "Original", "Original"},
+-            {ultramodern::renderer::Resolution::Original2x, "Original2x", "Original 2x"},
++            {ultramodern::renderer::Resolution::Original2x, "Original2x", "2x"},
++            {ultramodern::renderer::Resolution::Original3x, "Original3x", "3x"},
++            {ultramodern::renderer::Resolution::Original4x, "Original4x", "4x"},
++            {ultramodern::renderer::Resolution::Original5x, "Original5x", "5x"},
++            {ultramodern::renderer::Resolution::Original6x, "Original6x", "6x"},
++            {ultramodern::renderer::Resolution::Original8x, "Original8x", "8x"},
+             {ultramodern::renderer::Resolution::Auto, "Auto", "Auto"},
+         };
+ 
+@@ -99,25 +104,21 @@ namespace recompui {
+         };
+ 
+         static const std::string get_downsampling_details(ultramodern::renderer::Resolution res_option, DownsamplingOption ds_option) {
+-            switch (res_option) {
+-                default:
+-                case ultramodern::renderer::Resolution::Auto:
+-                    return "Downsampling is not available at auto resolution";
+-                case ultramodern::renderer::Resolution::Original:
+-                    if (ds_option == DownsamplingOption::X2) {
+-                        return "Rendered in 480p and scaled to 240p";
+-                    } else if (ds_option == DownsamplingOption::X4) {
+-                        return "Rendered in 960p and scaled to 240p";
+-                    }
+-                    return "";
+-                case ultramodern::renderer::Resolution::Original2x:
+-                    if (ds_option == DownsamplingOption::X2) {
+-                        return "Rendered in 960p and scaled to 480p";
+-                    } else if (ds_option == DownsamplingOption::X4) {
+-                        return "Rendered in 4K and scaled to 480p";
+-                    }
+-                    return "";
++            const int multiplier = ultramodern::renderer::resolution_multiplier(res_option);
++            if (multiplier == 0) {
++                return "Downsampling is not available at auto resolution";
++            }
++            const int wanted = static_cast<int>(ds_option);
++            const int downsampling = ultramodern::renderer::downsampling_for(res_option, wanted);
++            const std::string output = std::to_string(multiplier * 240) + "p";
++            if (wanted > 1 && downsampling == 1) {
++                return "No downsampling: " + output + " is already the most that can be rendered";
++            }
++            if (downsampling > 1) {
++                return "Rendered in " + std::to_string(multiplier * downsampling * 240) + "p and scaled to " + output +
++                    (downsampling < wanted ? " (the most at this resolution)" : "");
+             }
++            return "";
+         }
+ 
+         using OptionChangeContext = recomp::config::OptionChangeContext;
+@@ -245,7 +246,7 @@ namespace recompui {
+             config.add_enum_option(
+                 graphics::options::res_option,
+                 "Resolution",
+-                "Sets the output resolution of the game. <recomp-color primary>Original</recomp-color> matches the game's original 240p resolution. <recomp-color primary>Original 2x</recomp-color> will render at 480p. <recomp-color primary>Auto</recomp-color> will scale based on the game window's resolution.",
++                "Sets the output resolution of the game. <recomp-color primary>Original</recomp-color> matches the game's original 240p resolution. <recomp-color primary>2x</recomp-color> to <recomp-color primary>8x</recomp-color> render at 480p to 1920p whatever the window's size: above it, the picture is scaled down and looks smoother, for more work for your graphics card. <recomp-color primary>Auto</recomp-color> will scale based on the game window's resolution.",
+                 resolution_options,
+ #if defined(__ANDROID__)
+                 // Phones: 480p instead of the screen's full resolution.
+@@ -267,10 +268,10 @@ namespace recompui {
+             config.add_enum_option(
+                 graphics::options::ds_option,
+                 "Downsampling Quality",
+-                "Renders at a higher resolution and scales it down to the output resolution for increased quality. Only available in <recomp-color primary>Original</recomp-color> and <recomp-color primary>Original 2x</recomp-color> resolution."
++                "Renders at a higher resolution and scales it down to the output resolution for increased quality. Not available in <recomp-color primary>Auto</recomp-color> resolution."
+                 "<br />"
+                 "<br />"
+-                "Note: <recomp-color primary>4x</recomp-color> downsampling quality at <recomp-color primary>Original 2x</recomp-color> resolution may cause performance issues on low end devices, as it will cause the game to render <recomp-color warning>at almost 4k internal resolution</recomp-color>.",
++                "Note: this multiplies the resolution above, up to <recomp-color warning>3840p</recomp-color>, which may be too much for your graphics card.",
+                 downsampling_options,
+                 DownsamplingOption::Off
+             );
+diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
+index b954a36..145616a 100644
+--- a/recompui/src/renderer/rt64_render_context.cpp
++++ b/recompui/src/renderer/rt64_render_context.cpp
+@@ -143,22 +143,16 @@ RT64::EnhancementConfiguration::Presentation::Mode to_rt64(ultramodern::renderer
+ }
+ 
+ void set_application_user_config(RT64::Application* application, const ultramodern::renderer::GraphicsConfig& config) {
+-    switch (config.res_option) {
+-        default:
+-        case ultramodern::renderer::Resolution::Auto:
+-            application->userConfig.resolution = RT64::UserConfiguration::Resolution::WindowIntegerScale;
+-            application->userConfig.downsampleMultiplier = 1;
+-            break;
+-        case ultramodern::renderer::Resolution::Original:
+-            application->userConfig.resolution = RT64::UserConfiguration::Resolution::Manual;
+-            application->userConfig.resolutionMultiplier = std::max(config.ds_option, 1);
+-            application->userConfig.downsampleMultiplier = std::max(config.ds_option, 1);
+-            break;
+-        case ultramodern::renderer::Resolution::Original2x:
+-            application->userConfig.resolution = RT64::UserConfiguration::Resolution::Manual;
+-            application->userConfig.resolutionMultiplier = 2.0 * std::max(config.ds_option, 1);
+-            application->userConfig.downsampleMultiplier = std::max(config.ds_option, 1);
+-            break;
++    const int multiplier = ultramodern::renderer::resolution_multiplier(config.res_option);
++    if (multiplier == 0) {
++        application->userConfig.resolution = RT64::UserConfiguration::Resolution::WindowIntegerScale;
++        application->userConfig.downsampleMultiplier = 1;
++    }
++    else {
++        const int downsampling = ultramodern::renderer::downsampling_for(config.res_option, config.ds_option);
++        application->userConfig.resolution = RT64::UserConfiguration::Resolution::Manual;
++        application->userConfig.resolutionMultiplier = multiplier * downsampling;
++        application->userConfig.downsampleMultiplier = downsampling;
+     }
+ 
+     switch (config.hr_option) {
