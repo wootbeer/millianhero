@@ -1,0 +1,263 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c429d54..e05bdd3 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -578,6 +578,7 @@ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/Textu
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples8XPS.hlsl" "-D SAMPLES_8X")
+ build_pixel_shader(  rt64 "src/shaders/VideoInterfacePS.hlsl" "src/shaders/VideoInterfacePSRegular.hlsl")
+ build_pixel_shader(  rt64 "src/shaders/VideoInterfacePS.hlsl" "src/shaders/VideoInterfacePSPixel.hlsl" "-D PIXEL_ANTIALIASING")
++build_pixel_shader(  rt64 "src/shaders/VideoInterfacePS.hlsl" "src/shaders/VideoInterfacePSPlain.hlsl" "-D PIXEL_ANTIALIASING -D PLAIN_PICTURE")
+ build_vertex_shader( rt64 "src/shaders/FullScreenVS.hlsl")
+ build_vertex_shader( rt64 "src/shaders/Im3DVS.hlsl")
+ build_pixel_shader(  rt64 "src/shaders/ComposePS.hlsl")
+diff --git a/src/common/rt64_emulator_configuration.cpp b/src/common/rt64_emulator_configuration.cpp
+index 303113d..6a520d6 100644
+--- a/src/common/rt64_emulator_configuration.cpp
++++ b/src/common/rt64_emulator_configuration.cpp
+@@ -10,7 +10,10 @@ namespace RT64 {
+     EmulatorConfiguration::EmulatorConfiguration() {
+         dither.postBlendNoise = true;
+         dither.postBlendNoiseNegative = false;
+-        framebuffer.renderToRAM = true;
++        // Recomp: off for Bomberman Hero. With it every frame of the game's is drawn a second time at the N64's
++        // resolution, waited for, and copied into RDRAM with its depth, for games that read their own picture.
++        // This one never does (no version's code reads the framebuffers or the depth buffer).
++        framebuffer.renderToRAM = false;
+         framebuffer.copyWithGPU = true;
+     }
+ };
+\ No newline at end of file
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index 9e6e67f..9080110 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -48,16 +48,12 @@ namespace RT64 {
+     void PresentQueue::advanceToNextPresent() {
+         int nextWriteCursor = (writeCursor + 1) % presents.size();
+ 
+-        // Stall the thread until the barrier is lifted if we're trying to write on a present being used by the GPU.
+-        bool waitForBarrier;
+-        do {
+-            const std::scoped_lock lock(cursorMutex);
+-            waitForBarrier = (nextWriteCursor == barrierCursor);
+-        } while (waitForBarrier);
+-
+-        // Modify the cursor and notify anything waiting on the queue.
++        // Stall the thread until the barrier is lifted if we're trying to write on a present being used by the GPU,
++        // then modify the cursor and notify anything waiting on the queue. Recomp: asleep, as checking the barrier
++        // over and over kept a whole CPU core busy whenever the GPU was behind.
+         {
+-            const std::scoped_lock lock(cursorMutex);
++            std::unique_lock<std::mutex> lock(cursorMutex);
++            barrierCondition.wait(lock, [&]() { return nextWriteCursor != barrierCursor; });
+             writeCursor = nextWriteCursor;
+         }
+ 
+@@ -633,8 +629,12 @@ namespace RT64 {
+     }
+     
+     void PresentQueue::threadAdvanceBarrier() {
+-        std::scoped_lock<std::mutex> cursorLock(cursorMutex);
+-        barrierCursor = (barrierCursor + 1) % presents.size();
++        {
++            std::scoped_lock<std::mutex> cursorLock(cursorMutex);
++            barrierCursor = (barrierCursor + 1) % presents.size();
++        }
++
++        barrierCondition.notify_all();
+     }
+ 
+     void PresentQueue::threadLoop() {
+diff --git a/src/hle/rt64_present_queue.h b/src/hle/rt64_present_queue.h
+index 4b13cad..33310c9 100644
+--- a/src/hle/rt64_present_queue.h
++++ b/src/hle/rt64_present_queue.h
+@@ -37,6 +37,7 @@ namespace RT64 {
+         int barrierCursor;
+         std::mutex cursorMutex;
+         std::condition_variable cursorCondition;
++        std::condition_variable barrierCondition;
+         uint64_t presentId;
+         std::mutex presentIdMutex;
+         std::condition_variable presentIdCondition;
+diff --git a/src/hle/rt64_vi.cpp b/src/hle/rt64_vi.cpp
+index 8dc5531..2d5b512 100644
+--- a/src/hle/rt64_vi.cpp
++++ b/src/hle/rt64_vi.cpp
+@@ -167,8 +167,11 @@ namespace RT64 {
+         // mixed factors switched frame interpolation off and on from one frame to the next, and its timing reset
+         // each time: motion was uneven at the display rate. The latest factor is how long the previous frame was
+         // shown, the time the frame being interpolated covers.
++        // A frame shown for longer than SlowestFactor was held by a load: "unknown", so it isn't interpolated.
++        // It asked for up to 80 frames at 240 Hz, each with a render target of its own at the full resolution.
++        const uint32_t SlowestFactor = 6;
+         const uint32_t latest = factors[factorCursor];
+-        if (latest != 0) {
++        if ((latest != 0) && (latest <= SlowestFactor)) {
+             // PAL modes have 625 half lines a retrace, 50 times a second; NTSC and MPAL about 525, 60 times.
+             const uint32_t FullRate = (top().vi.vSync > 575) ? 50 : 60;
+             return FullRate / latest;
+diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
+index 095b8b1..996165c 100644
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -68,16 +68,12 @@ namespace RT64 {
+     void WorkloadQueue::advanceToNextWorkload() {
+         int nextWriteCursor = (writeCursor + 1) % workloads.size();
+ 
+-        // Stall the thread until the barrier is lifted if we're trying to write on a workload being used by the GPU.
+-        bool waitForBarrier;
+-        do {
+-            const std::scoped_lock lock(cursorMutex);
+-            waitForBarrier = (nextWriteCursor == barrierCursor);
+-        } while (waitForBarrier);
+-
+-        // Modify the cursor and notify anything waiting on the queue.
++        // Stall the thread until the barrier is lifted if we're trying to write on a workload being used by the GPU,
++        // then modify the cursor and notify anything waiting on the queue. Recomp: asleep, as checking the barrier
++        // over and over kept a whole CPU core busy whenever the GPU was behind.
+         {
+-            const std::scoped_lock lock(cursorMutex);
++            std::unique_lock<std::mutex> lock(cursorMutex);
++            barrierCondition.wait(lock, [&]() { return nextWriteCursor != barrierCursor; });
+             writeCursor = nextWriteCursor;
+         }
+ 
+@@ -323,6 +319,14 @@ namespace RT64 {
+         }
+ 
+         // Store the rate that was chosen for the configuration.
++
++        // Recomp: a lower rate needs fewer targets for interpolated frames. Free them all, as for a new resolution,
++        // or the ones past the new count are kept until then.
++        const uint32_t slowestGameRate = 10;
++        if ((workloadConfig.targetRate < ext.sharedResources->targetRate) && (ext.sharedResources->interpolatedColorTargets.size() > (workloadConfig.targetRate / slowestGameRate))) {
++            sizeChanged = true;
++        }
++
+         ext.sharedResources->targetRate = workloadConfig.targetRate;
+ 
+ #   if RT_ENABLED
+@@ -989,8 +993,12 @@ namespace RT64 {
+     }
+ 
+     void WorkloadQueue::threadAdvanceBarrier() {
+-        std::scoped_lock<std::mutex> cursorLock(cursorMutex);
+-        barrierCursor = (barrierCursor + 1) % workloads.size();
++        {
++            std::scoped_lock<std::mutex> cursorLock(cursorMutex);
++            barrierCursor = (barrierCursor + 1) % workloads.size();
++        }
++
++        barrierCondition.notify_all();
+     }
+ 
+     void WorkloadQueue::threadAdvanceWorkloadId(uint64_t newWorkloadId) {
+diff --git a/src/hle/rt64_workload_queue.h b/src/hle/rt64_workload_queue.h
+index 515d7de..1f812f3 100644
+--- a/src/hle/rt64_workload_queue.h
++++ b/src/hle/rt64_workload_queue.h
+@@ -85,6 +85,7 @@ namespace RT64 {
+         int barrierCursor;
+         std::mutex cursorMutex;
+         std::condition_variable cursorCondition;
++        std::condition_variable barrierCondition;
+         uint64_t workloadId;
+         uint64_t lastPresentId;
+         std::mutex workloadIdMutex;
+diff --git a/src/render/rt64_shader_library.cpp b/src/render/rt64_shader_library.cpp
+index 6dd710b..6f23dae 100644
+--- a/src/render/rt64_shader_library.cpp
++++ b/src/render/rt64_shader_library.cpp
+@@ -64,6 +64,7 @@
+ #include "shaders/TextureResolveSamples8XPS.hlsl.spirv.h"
+ #include "shaders/VideoInterfacePSRegular.hlsl.spirv.h"
+ #include "shaders/VideoInterfacePSPixel.hlsl.spirv.h"
++#include "shaders/VideoInterfacePSPlain.hlsl.spirv.h"
+ #include "shaders/FullScreenVS.hlsl.spirv.h"
+ #include "shaders/Im3DVS.hlsl.spirv.h"
+ #include "shaders/ComposePS.hlsl.spirv.h"
+@@ -121,6 +122,7 @@
+ #   include "shaders/TextureResolveSamples8XPS.hlsl.dxil.h"
+ #   include "shaders/VideoInterfacePSRegular.hlsl.dxil.h"
+ #   include "shaders/VideoInterfacePSPixel.hlsl.dxil.h"
++#   include "shaders/VideoInterfacePSPlain.hlsl.dxil.h"
+ #   include "shaders/FullScreenVS.hlsl.dxil.h"
+ #   include "shaders/Im3DVS.hlsl.dxil.h"
+ #   include "shaders/ComposePS.hlsl.dxil.h"
+@@ -177,6 +179,7 @@
+ #   include "shaders/TextureResolveSamples8XPS.hlsl.metal.h"
+ #   include "shaders/VideoInterfacePSRegular.hlsl.metal.h"
+ #   include "shaders/VideoInterfacePSPixel.hlsl.metal.h"
++#   include "shaders/VideoInterfacePSPlain.hlsl.metal.h"
+ #   include "shaders/FullScreenVS.hlsl.metal.h"
+ #   include "shaders/Im3DVS.hlsl.metal.h"
+ #   include "shaders/ComposePS.hlsl.metal.h"
+@@ -803,6 +806,13 @@ namespace RT64 {
+             pipelineDesc.pipelineLayout = videoInterfacePixel.pipelineLayout.get();
+             videoInterfacePixel.pipeline = device->createGraphicsPipeline(pipelineDesc);
+             logIfFailed("videoInterfacePixel", videoInterfacePixel.pipeline.get());
++
++            std::unique_ptr<RenderShader> plainShader = device->createShader(CREATE_SHADER_INPUTS(VideoInterfacePSPlainBlobDXIL, VideoInterfacePSPlainBlobSPIRV, VideoInterfacePSPlainBlobMSL, "PSMain", shaderFormat));
++            videoInterfacePlain.pipelineLayout = layoutBuilder.create(device);
++            pipelineDesc.pixelShader = plainShader.get();
++            pipelineDesc.pipelineLayout = videoInterfacePlain.pipelineLayout.get();
++            videoInterfacePlain.pipeline = device->createGraphicsPipeline(pipelineDesc);
++            logIfFailed("videoInterfacePlain", videoInterfacePlain.pipeline.get());
+         }
+     }
+ 
+diff --git a/src/render/rt64_shader_library.h b/src/render/rt64_shader_library.h
+index cef5cac..53f6b20 100644
+--- a/src/render/rt64_shader_library.h
++++ b/src/render/rt64_shader_library.h
+@@ -63,6 +63,7 @@ namespace RT64 {
+         ShaderRecord videoInterfaceLinear;
+         ShaderRecord videoInterfaceNearest;
+         ShaderRecord videoInterfacePixel;
++        ShaderRecord videoInterfacePlain; // Recomp: the same without any filter or color setting.
+ 
+         ShaderLibrary(bool usesHDR, bool usesHardwareResolve);
+         ~ShaderLibrary();
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index b8623cd..b4579ff 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -486,6 +486,15 @@ namespace RT64 {
+         pushConstants.saturation = picture.saturation;
+         pushConstants.scaling = uint32_t(p.filtering);
+ 
++        // Recomp: with every filter and color setting at its default, a shader without any of them. The full one is large,
++        // which costs time on phones even when it skips most of itself.
++        const bool plainColors = (pushConstants.colorLook == 0) && (pushConstants.brightness == 1.0f) && (pushConstants.contrast == 1.0f) &&
++            (pushConstants.exponent == 1.0f) && (pushConstants.saturation == 1.0f) && (pushConstants.vignette <= 0.0f);
++        const bool plainPicture = (pushConstants.screenFilter == 0) && (pushConstants.fxaa == 0) && (pushConstants.sharpen <= 0.0f) && (pushConstants.bloomStrength <= 0.0f);
++        if (plainColors && plainPicture && (p.shaderLibrary->videoInterfacePlain.pipeline != nullptr)) {
++            shader = &p.shaderLibrary->videoInterfacePlain;
++        }
++
+         p.commandList->setPipeline(shader->pipeline.get());
+         p.commandList->setGraphicsPipelineLayout(shader->pipelineLayout.get());
+         p.commandList->setGraphicsDescriptorSet(descriptorSet->get(), 0);
+diff --git a/src/shaders/VideoInterfacePS.hlsl b/src/shaders/VideoInterfacePS.hlsl
+index daac918..65e23ee 100644
+--- a/src/shaders/VideoInterfacePS.hlsl
++++ b/src/shaders/VideoInterfacePS.hlsl
+@@ -329,6 +329,10 @@ static const float BloomMax = 0.6f;
+ 
+ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
+     gWholePixels = (gConstants.scaling == SCALING_NEAREST) && all(fwidth(uv * gConstants.videoResolution) <= 1.001f);
++#ifdef PLAIN_PICTURE
++    // Nothing but the scaling, for when every setting below is at its default (VIRenderer::render).
++    return SampleInput(PixelAntialiasing(uv));
++#else
+     float4 color = PictureColor(uv, pos.xy);
+     if ((gConstants.bloomStrength > 0.0f) && all(uv >= 0.0f) && all(uv <= 1.0f)) {
+         float3 glow = (gBloomSmall.SampleLevel(gBloomSampler, uv, 0).rgb + gBloomLarge.SampleLevel(gBloomSampler, uv, 0).rgb) * 0.5f;
+@@ -342,4 +346,5 @@ float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET
+     }
+ 
+     return color;
++#endif
+ }
+\ No newline at end of file

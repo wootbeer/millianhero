@@ -119,6 +119,14 @@
   kept on the fast cores, and the frame rate and slow frames in the log. Not
   tried on a device yet.
 
+### Changed
+- Faster: each frame of the game's was drawn a second time at the N64's resolution and copied back for the game to
+  read, which this game never does. That's gone.
+- The renderer sleeps while it waits for the graphics card, where it kept a whole CPU core busy.
+- Less graphics and main memory: the launcher's background is freed once a game runs, and so are the pictures kept
+  for in-between frames when the framerate is lowered.
+- A lighter final step for the picture while every filter and color setting is at its default.
+
 ### Fixed
 - The icon of an item such as the vest was left of the middle in widescreen.
 - Options with many choices, like the player colors, were squeezed onto one line. They go on in the next.

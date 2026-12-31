@@ -1,7 +1,8 @@
 // The launcher's background: space. A still sky with a hint of a nebula, three
 // layers of stars that drift sideways very slowly, the near ones a little
 // faster, a dim planet at the bottom right and a small moon at the top left.
-// All of it is drawn here at startup; there are no image files.
+// All of it is drawn here at startup; there are no image files. It's freed
+// once a game runs, as the launcher doesn't come back.
 #include "bmh_launcher_art.h"
 
 #include <algorithm>
@@ -91,6 +92,7 @@ namespace {
                 }
             }
             queue_image_from_bytes_rgba32(name, bytes, (uint32_t)width, (uint32_t)height);
+            release_image_after_launcher(name);
         }
     };
 

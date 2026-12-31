@@ -1,0 +1,121 @@
+diff --git a/recompui/include/recompui/recompui.h b/recompui/include/recompui/recompui.h
+index cc9527f..40bfea5 100644
+--- a/recompui/include/recompui/recompui.h
++++ b/recompui/include/recompui/recompui.h
+@@ -139,6 +139,8 @@ namespace recompui {
+     void queue_image_from_bytes_rgba32(const std::string &src, const std::vector<char> &bytes, uint32_t width, uint32_t height);
+     void queue_image_from_bytes_file(const std::string &src, const std::vector<char> &bytes);
+     void release_image(const std::string &src);
++    // Frees an image queued from bytes, both on the GPU and in memory, once a game runs and the launcher is gone for good.
++    void release_image_after_launcher(const std::string &src);
+ 
+     void drop_files(const std::list<std::filesystem::path> &file_list);
+ 
+diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
+index cfcae2a..12dc538 100644
+--- a/recompui/src/base/ui_state.cpp
++++ b/recompui/src/base/ui_state.cpp
+@@ -1,3 +1,6 @@
++#if defined(__GLIBC__) || defined(__linux__)
++#include <malloc.h>
++#endif
+ #include <algorithm>
+ #ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
+@@ -700,6 +703,34 @@ void recompui::activate_mouse() {
+     ui_state->update_focus(true, false);
+ }
+ 
++// Images only the launcher shows, freed once a game runs.
++static std::mutex launcher_images_mutex;
++static std::vector<std::string> launcher_images;
++
++static void release_launcher_images() {
++    // A while after the launcher is gone, when no frame that shows it can still be on its way to the screen.
++    constexpr int frames_to_wait = 120;
++    static int frames = 0;
++    if (frames > frames_to_wait || !ultramodern::is_game_started() || recompui::is_context_shown(recompui::get_launcher_context_id())) {
++        return;
++    }
++    if (++frames <= frames_to_wait) {
++        return;
++    }
++
++    std::lock_guard lock{ launcher_images_mutex };
++    for (const std::string& src : launcher_images) {
++        Rml::ReleaseTexture(src);
++        ui_state->render_interface.forget_image_bytes(src);
++    }
++    launcher_images.clear();
++    launcher_images.shrink_to_fit();
++#if defined(__GLIBC__)
++    // Freed memory of this size stays with the process otherwise.
++    malloc_trim(0);
++#endif
++}
++
+ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer* swap_chain_framebuffer) {
+ 
+     apply_background_input_mode();
+@@ -716,6 +747,8 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+ 
+     std::lock_guard lock{ ui_state_mutex };
+ 
++    release_launcher_images();
++
+     SDL_Event cur_event{};
+ 
+     bool mouse_moved = false;
+@@ -1076,6 +1109,11 @@ void recompui::release_image(const std::string &src) {
+     Rml::ReleaseTexture(src);
+ }
+ 
++void recompui::release_image_after_launcher(const std::string &src) {
++    std::lock_guard lock{ launcher_images_mutex };
++    launcher_images.push_back(src);
++}
++
+ void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
+     // Prevent mod installation after the game has started.
+     if (ultramodern::is_game_started()) {
+diff --git a/recompui/src/renderer/ui_renderer.cpp b/recompui/src/renderer/ui_renderer.cpp
+index d74556d..187bd70 100644
+--- a/recompui/src/renderer/ui_renderer.cpp
++++ b/recompui/src/renderer/ui_renderer.cpp
+@@ -678,6 +678,11 @@ public:
+         image_from_bytes_queue.enqueue(ImageFromBytes{ .type = ImageType::RGBA32, .width = width, .height = height, .name = src, .bytes = bytes });
+     }
+ 
++    void forget_image_bytes(const std::string &src) {
++        flush_image_from_bytes_queue();
++        image_from_bytes_map.erase(src);
++    }
++
+     void flush_image_from_bytes_queue() {
+         ImageFromBytes image_from_bytes;
+         while (image_from_bytes_queue.try_dequeue(image_from_bytes)) {
+@@ -725,6 +730,12 @@ void recompui::RmlRenderInterface_RT64::queue_image_from_bytes_file(const std::s
+     impl->queue_image_from_bytes_file(src, bytes);
+ }
+ 
++void recompui::RmlRenderInterface_RT64::forget_image_bytes(const std::string &src) {
++    assert(static_cast<bool>(impl));
++
++    impl->forget_image_bytes(src);
++}
++
+ void recompui::RmlRenderInterface_RT64::queue_image_from_bytes_rgba32(const std::string &src, const std::vector<char> &bytes, uint32_t width, uint32_t height) {
+     assert(static_cast<bool>(impl));
+ 
+diff --git a/recompui/src/renderer/ui_renderer.h b/recompui/src/renderer/ui_renderer.h
+index 99912a3..c3f238c 100644
+--- a/recompui/src/renderer/ui_renderer.h
++++ b/recompui/src/renderer/ui_renderer.h
+@@ -32,6 +32,7 @@ namespace recompui {
+         void end(plume::RenderCommandList* list, plume::RenderFramebuffer* framebuffer);
+         void queue_image_from_bytes_file(const std::string &src, const std::vector<char> &bytes);
+         void queue_image_from_bytes_rgba32(const std::string &src, const std::vector<char> &bytes, uint32_t width, uint32_t height);
++        void forget_image_bytes(const std::string &src);
+     };
+ } // namespace recompui
+ 
