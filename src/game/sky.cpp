@@ -7,20 +7,26 @@
 //
 // The game's picture also starts up to 8 pixels from the left and 4 from the
 // top as it scrolls, and its last column is wrong (it reads a texel past the
-// ones loaded): a TV's overscan hid that. So each copy ends 8 pixels early,
-// where the next begins, and a pass underneath from the picture's row above
-// fills the top. The waves smear more of both ends: see kWaveCut.
+// ones loaded): a TV's overscan hid that. And the N64 moves it by whole pixels,
+// which are several of the window's. So the picture is drawn here instead, in
+// tiles that always hold the same part of it. Each loads some texels more on
+// every side: filtering and Texture Enhancement see what's next to it, and no
+// seams show. The tiles overlap, and RT64 puts them exactly where they belong.
 //
-// The rectangles are given how far the sky moved since the picture before, and
-// RT64 slides them in the pictures it makes in between (lib-patches/rt64/0038),
-// or the sky moved half as often as the scenery in front of it. Where it moved
-// up or down, copies above and below fill what sliding uncovers.
+// They're also given how far the sky moved since the picture before, and RT64
+// slides them in the pictures it makes in between (lib-patches/rt64/0050), or
+// the sky moved half as often as the scenery in front of it.
+//
+// The sky with waves is still the game's own, copied: each line is moved by
+// itself. Each copy ends early, where the next begins, and a pass underneath
+// from the picture's row above fills the top. See kWaveCut.
 //
 // Hooks (bmh.*.toml): bmh_sky_draw at the start of both draw functions
 // (the standard sky and the one with waves), instead of the rest of them
 // when it returns true; x and y in f12 and f14, the picture's width with the
 // 80 columns in a2. The same is drawn at any window size, so netplay's PCs
 // agree.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -43,10 +49,24 @@ namespace {
     constexpr uint32_t kWavePhaseUs = 0x80177A14;     // f32, moved on by each wave draw (Europe too)
     constexpr uint32_t kWavePhaseJp = 0x801779D4;
     constexpr float kScreenWidth = 320.0f;
-    // From one copy to the next: the scroll moves the start within 8 pixels.
-    // The last 8 are cut off: the bad column, and so that no copy is just as
-    // wide as the N64's screen, which RT64 would stretch over the window
-    // (that hid the blank sides whenever the scroll was at a multiple of 8).
+    constexpr float kScreenHeight = 240.0f;
+    // What a window of 32:9 shows, from the N64's left edge.
+    constexpr float kMostLeft = -272.0f;
+    constexpr float kMostWide = 592.0f;
+
+    // The tiles, in texels, each 4 pixels wide and high. With the margins they
+    // just fit the 2 KB the N64 has for textures with a palette.
+    constexpr int kTileWidth = 64;
+    constexpr int kTileHeight = 36;
+    constexpr int kMargin = 4;
+    // How many pixels they overlap, to the right and down.
+    constexpr int kOverlap = 2;
+
+    // For a sky the tiles aren't meant for, and the waves: from one copy to
+    // the next. The scroll moves the start within 8 pixels. The last 8 are cut
+    // off: the bad column, and so that no copy is just as wide as the N64's
+    // screen, which RT64 would stretch over the window (that hid the blank
+    // sides whenever the scroll was at a multiple of 8).
     constexpr int kCut = 8;
     constexpr int kStep = 320 - kCut;
     // The waves move each line up to 5 texels (20 pixels) sideways, past the
@@ -87,10 +107,17 @@ namespace {
             cmd(0x64000006, 0x800 | (0x800 << 12));
             cmd(offset, offset);
         }
-        // gEXSetRectMotion: in pixels.
-        void motion(float right, float down) {
-            cmd(0x64000034, ((uint32_t)(uint16_t)(int16_t)std::lround(right * 16.0f) << 16) |
-                (uint16_t)(int16_t)std::lround(down * 16.0f));
+        // gEXSetRectMotion: in pixels, how far it moved and how far it is from its rectangle's whole pixels.
+        void motion(float right, float down, float offset_x, float offset_y) {
+            const auto pair = [](float x, float y) {
+                return ((uint32_t)(uint16_t)(int16_t)std::lround(x * 64.0f) << 16) | (uint16_t)(int16_t)std::lround(y * 64.0f);
+            };
+            cmd(0x64000034, pair(right, down));
+            cmd(1, pair(offset_x, offset_y));
+        }
+        void no_motion() {
+            cmd(0x64000034, 0);
+            cmd(0, 0);
         }
     };
 
@@ -109,6 +136,81 @@ namespace {
             MEM_W(12, at) = (int32_t)((((st >> 16) + left * 8) << 16) | (st & 0xFFFF));
             at += 16;
         }
+    }
+
+    // The standard sky at x and y, in place of the game's texture rectangles from `begin` on, which its render modes come
+    // before. The picture is `width` texels wide before it repeats. False if there were none.
+    bool draw_tiles(uint8_t* rdram, gpr begin, float x, float y, int width, int height, float right, float down) {
+        List list(rdram);
+        // gDPSetTextureImage of the picture, as 8 bits for its pairs of texels.
+        gpr first = begin;
+        while (first < list.head && ((uint32_t)MEM_W(0, first) >> 16) != 0xFD48) {
+            first += 8;
+        }
+        if (first >= list.head) {
+            return false;
+        }
+        const uint32_t image = (uint32_t)MEM_W(0, first);
+        const uint32_t image_address = (uint32_t)MEM_W(4, first);
+        list.head = first;
+
+        const float whole_x = std::ceil(x), whole_y = std::ceil(y);
+        list.motion(right, down, whole_x - x, whole_y - y);
+
+        // What the window shows, and what it showed before.
+        const float left_edge = std::fmin(kMostLeft, kMostLeft + right);
+        const float right_edge = std::fmax(kMostWide, kMostWide + right);
+        const float top_edge = std::fmin(0.0f, down);
+        const float bottom_edge = std::fmax(kScreenHeight, kScreenHeight + down);
+        const int first_copy = (int)std::floor((left_edge + x) / (float)(width * 4));
+        const int last_copy = (int)std::floor((right_edge + x) / (float)(width * 4));
+
+        for (int row = 0; row < height; row += kTileHeight) {
+            const int rows = std::min(kTileHeight, height - row);
+            const float at_y = (float)(row * 4) - y;
+            if (at_y >= bottom_edge || at_y + (float)(rows * 4) <= top_edge) {
+                continue;
+            }
+            const int load_row = std::max(row - kMargin, 0);
+            const int load_rows = std::min(row + rows + kMargin, height) - load_row;
+
+            for (int column = 0; column < width; column += kTileWidth) {
+                const int columns = std::min(kTileWidth, width - column);
+                bool loaded = false;
+
+                for (int copy = first_copy; copy <= last_copy; copy++) {
+                    const int place = (copy * width + column) * 4;
+                    const float at_x = (float)place - x;
+                    if (at_x >= right_edge || at_x + (float)(columns * 4) <= left_edge) {
+                        continue;
+                    }
+                    if (!loaded) {
+                        loaded = true;
+                        // The picture's first columns come again after its last.
+                        const int load_column = column - kMargin + (column < kMargin ? width : 0);
+                        const int load_columns = columns + 2 * kMargin;
+                        const uint32_t line = (uint32_t)((load_columns / 2 + 7) / 8) << 9;
+                        list.cmd(image, image_address);
+                        list.cmd(0xF5480000 | line, 0x07000000);                           // gDPSetTile, to load it
+                        list.cmd(0xE6000000, 0);                                           // gDPLoadSync
+                        list.cmd(0xF4000000 | ((uint32_t)(load_column * 2) << 12) | (uint32_t)(load_row * 4),
+                            0x07000000 | ((uint32_t)((load_column + load_columns) * 2 - 4) << 12) |
+                            (uint32_t)((load_row + load_rows - 1) * 4));                   // gDPLoadTile
+                        list.cmd(0xE7000000, 0);                                           // gDPPipeSync
+                        list.cmd(0xF5400000 | line, 0);                                    // gDPSetTile, to draw it
+                        list.cmd(0xF2000000, ((uint32_t)((load_columns - 1) * 4) << 12) |
+                            (uint32_t)((load_rows - 1) * 4));                              // gDPSetTileSize
+                    }
+                    // gSPTextureRectangle, a quarter of a texel a pixel.
+                    list.shift(place - (int)whole_x, row * 4 - (int)whole_y);
+                    list.cmd(0xE4000000 | ((uint32_t)((columns * 4 + kOverlap) * 4) << 12) |
+                        (uint32_t)((rows * 4 + kOverlap) * 4), 0);
+                    list.cmd(0xB4000000, ((uint32_t)(kMargin * 32) << 16) | (uint32_t)((row - load_row) * 32));
+                    list.cmd(0xB3000000, 0x01000100);
+                }
+            }
+        }
+        return true;
     }
 }
 
@@ -177,28 +279,29 @@ extern "C" int bmh_sky_draw(uint8_t* rdram, void* ctx_ptr, int wave) {
         list.cmd(0x64000017, 0);
         list.cmd(0x64000005, (0x500u << 2) | (0x600u << 14));
         list.cmd(0, 240u * 4);
-        list.motion(right, down);
     }
-    if (down != 0.0f) {
-        // Sliding back from here: down uncovers the top, up the bottom. The picture's height is in a3, a
-        // quarter of the screen's resolution.
-        const int more = (int)std::ceil(std::fabs(down) / 4.0f) * 4;
-        const float bottom = (float)((int)ctx->r7 * 4 - 240);
-        if (down < 0.0f && y - more >= 0.0f) {
-            row(y - more, -more);
+    // The picture's height is in a3, a quarter of the screen's resolution.
+    const int height = (int)ctx->r7;
+    bool tiled = false;
+    if (!wave && y + kScreenHeight <= (float)(height * 4) && ((int)ctx->r6 & 3) == 0) {
+        const gpr begin = List(rdram).head;
+        draw(rdram, ctx);
+        tiled = draw_tiles(rdram, begin, x, y, (int)saved.r6 - 80, height, right, down);
+        if (!tiled) {
+            List list(rdram);
+            list.head = begin;
         }
-        else if (down > 0.0f && y + more <= bottom) {
-            row(y + more, more);
+    }
+    if (!tiled) {
+        if (above != y) {
+            row(above);
         }
+        row(y);
     }
-    if (above != y) {
-        row(above);
-    }
-    row(y);
     {
         List list(rdram);
         list.shift(0);
-        list.motion(0.0f, 0.0f);
+        list.no_motion();
         list.cmd(0x64000018, 0); // gEXPopScissor
     }
     *ctx = saved;

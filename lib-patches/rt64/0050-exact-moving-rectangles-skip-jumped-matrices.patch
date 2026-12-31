@@ -1,0 +1,278 @@
+diff --git a/include/rt64_extended_gbi.h b/include/rt64_extended_gbi.h
+index ad5e7b8..9a91f2b 100644
+--- a/include/rt64_extended_gbi.h
++++ b/include/rt64_extended_gbi.h
+@@ -84,7 +84,9 @@
+ #define G_EX_SETRECTMOTION_V1           0x000034
+ // Recomp: textures that are drawn anew each time they move, interpolated by how far.
+ #define G_EX_SETTEXTUREMOTION_V1        0x000035
+-#define G_EX_MAX                        0x000036
++// Recomp: a matrix that jumped to somewhere else, not to be interpolated.
++#define G_EX_SKIPMATRIX_V1              0x000036
++#define G_EX_MAX                        0x000037
+ 
+ #define G_EX_ORIGIN_NONE            0x800
+ #define G_EX_ORIGIN_LEFT            0x0
+@@ -349,11 +351,15 @@ typedef union {
+         PARAM(count, 8, 0) | PARAM(proj, 1, 8) \
+     )
+ 
+-// Recomp: x and y in 1/16 of a pixel, from where the previous frame had the rectangles that follow to where they are now.
+-#define gEXSetRectMotion(cmd, x, y) \
+-    G_EX_COMMAND1(cmd, \
++// Recomp: all in 1/64 of a pixel. x and y go from where the previous frame had the rectangles that follow to where they are
++// now, and offsetX and offsetY from the whole pixels in their commands to there. With exact they're not moved to whole
++// pixels of the screen either: rectangles that continue each other have to overlap.
++#define gEXSetRectMotion(cmd, exact, x, y, offsetX, offsetY) \
++    G_EX_COMMAND2(cmd, \
+         PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_SETRECTMOTION_V1, 24, 0), \
+-        PARAM(x, 16, 16) | PARAM(y, 16, 0) \
++        PARAM(x, 16, 16) | PARAM(y, 16, 0), \
++        PARAM(exact, 1, 0), \
++        PARAM(offsetX, 16, 16) | PARAM(offsetY, 16, 0) \
+     )
+ 
+ // Recomp: the 4-bit texture at tex with its palette at pal is one of a series that shows a texture moving, and other
+@@ -370,6 +376,14 @@ typedef union {
+         PARAM(from, 16, 16) | PARAM(to, 16, 0) \
+     )
+ 
++// Recomp: the model matrix loaded from the address in this frame isn't interpolated from the previous one, while the others
++// of its group are. Goes after what's drawn with it.
++#define gEXSkipMatrix(cmd, address) \
++    G_EX_COMMAND1(cmd, \
++        PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_SKIPMATRIX_V1, 24, 0), \
++        address \
++    )
++
+ #define gEXForceUpscale2D(cmd, force) \
+     G_EX_COMMAND1(cmd, \
+         PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_FORCEUPSCALE2D_V1, 24, 0), \
+diff --git a/src/gbi/rt64_gbi_extended.cpp b/src/gbi/rt64_gbi_extended.cpp
+index 43b8ed2..12b80bb 100644
+--- a/src/gbi/rt64_gbi_extended.cpp
++++ b/src/gbi/rt64_gbi_extended.cpp
+@@ -327,7 +327,19 @@ namespace RT64 {
+         }
+ 
+         void setRectMotionV1(State *state, DisplayList **dl) {
+-            state->rdp->setRectMotion(int16_t((*dl)->w1 >> 16), int16_t((*dl)->w1 & 0xFFFF));
++            DrawRectMotion motion;
++            motion.moved[0] = int16_t((*dl)->w1 >> 16);
++            motion.moved[1] = int16_t((*dl)->w1 & 0xFFFF);
++            *dl = *dl + 1;
++
++            motion.exact = (*dl)->p0(0, 1);
++            motion.offset[0] = int16_t((*dl)->w1 >> 16);
++            motion.offset[1] = int16_t((*dl)->w1 & 0xFFFF);
++            state->rdp->setRectMotion(motion);
++        }
++
++        void skipMatrixV1(State *state, DisplayList **dl) {
++            state->rsp->skipMatrix((*dl)->w1);
+         }
+ 
+         void setTextureMotionV1(State *state, DisplayList **dl) {
+@@ -458,6 +470,7 @@ namespace RT64 {
+             Map[G_EX_SETRECTASPECT_V1] = &setRectAspectV1;
+             Map[G_EX_SETRECTMOTION_V1] = &setRectMotionV1;
+             Map[G_EX_SETTEXTUREMOTION_V1] = &setTextureMotionV1;
++            Map[G_EX_SKIPMATRIX_V1] = &skipMatrixV1;
+             MapInitialized = true;
+         }
+     }
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+index 0523968..1fa835b 100644
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -67,6 +67,13 @@ namespace RT64 {
+         uint32_t forceScaleLOD : 1;
+     };
+ 
++    // Recomp: see gEXSetRectMotion. In 1/64 of a pixel.
++    struct DrawRectMotion {
++        int16_t moved[2];
++        int16_t offset[2];
++        bool exact;
++    };
++
+     struct DrawCall {
+         // Global frame call index.
+         uint32_t uid;
+@@ -91,7 +98,7 @@ namespace RT64 {
+         uint32_t loadIndex;
+         uint32_t loadCount;
+         uint8_t rectAspect;
+-        int16_t rectMotion[2]; // Recomp: since the previous frame, in 1/16 of a pixel.
++        DrawRectMotion rectMotion;
+         uint8_t scissorMode;
+         uint8_t textureOn;
+         uint8_t textureTile;
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+index 14cda78..43bfb48 100644
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -1069,9 +1069,8 @@ namespace RT64 {
+         extended.global.scissor = extAlignment;
+     }
+ 
+-    void RDP::setRectMotion(int16_t x, int16_t y) {
+-        extended.global.rectMotion[0] = x;
+-        extended.global.rectMotion[1] = y;
++    void RDP::setRectMotion(const DrawRectMotion &motion) {
++        extended.global.rectMotion = motion;
+     }
+ 
+     void RDP::setTextureMotion(const TextureMotion &motion) {
+@@ -1242,8 +1241,7 @@ namespace RT64 {
+         extended.global.rect = ExtendedAlignment();
+         extended.global.scissor = ExtendedAlignment();
+         extended.global.rectAspect = G_EX_ASPECT_AUTO;
+-        extended.global.rectMotion[0] = 0;
+-        extended.global.rectMotion[1] = 0;
++        extended.global.rectMotion = {};
+         textureMotion.setCount = 0;
+         textureMotion.loaded.clear();
+     }
+@@ -1407,8 +1405,7 @@ namespace RT64 {
+         drawCall.rectLeftOrigin = extAlignment.leftOrigin;
+         drawCall.rectRightOrigin = extAlignment.rightOrigin;
+         drawCall.rectAspect = extended.global.rectAspect;
+-        drawCall.rectMotion[0] = extended.global.rectMotion[0];
+-        drawCall.rectMotion[1] = extended.global.rectMotion[1];
++        drawCall.rectMotion = extended.global.rectMotion;
+ 
+         if (flushedState) {
+             state->loadDrawState();
+diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
+index 4e735ea..afe8649 100644
+--- a/src/hle/rt64_rdp.h
++++ b/src/hle/rt64_rdp.h
+@@ -112,7 +112,7 @@ namespace RT64 {
+                 ExtendedAlignment rect;
+                 ExtendedAlignment scissor;
+                 uint8_t rectAspect;
+-                int16_t rectMotion[2] = {};
++                DrawRectMotion rectMotion = {};
+             } global;
+ 
+             uint16_t scissorLeftOriginStack[RDP_EXTENDED_STACK_SIZE];
+@@ -219,7 +219,7 @@ namespace RT64 {
+         void setRectAlign(const ExtendedAlignment &extAlignment);
+         void setScissorAlign(const ExtendedAlignment &extAlignment);
+         void setRectAspect(uint8_t aspect);
+-        void setRectMotion(int16_t x, int16_t y);
++        void setRectMotion(const DrawRectMotion &motion);
+         void setTextureMotion(const TextureMotion &motion);
+         void loadTextureMotion(const LoadTile &tile, bool swapped);
+         bool getTextureMotion(const LoadTile &tile, interop::float2 &from, interop::float2 &to);
+diff --git a/src/hle/rt64_rsp.cpp b/src/hle/rt64_rsp.cpp
+index 1da2550..f96e9ec 100644
+--- a/src/hle/rt64_rsp.cpp
++++ b/src/hle/rt64_rsp.cpp
+@@ -1252,6 +1252,26 @@ namespace RT64 {
+         }
+     }
+ 
++    void RSP::skipMatrix(uint32_t address) {
++        const uint32_t rdramAddress = fromSegmentedMasked(address);
++        DrawData &drawData = state->ext.workloadQueue->workloads[state->ext.workloadQueue->writeCursor].drawData;
++        auto &transformMap = state->ext.workloadQueue->workloads[state->ext.workloadQueue->writeCursor].physicalAddressTransformMap;
++        auto range = transformMap.equal_range(rdramAddress);
++        for (auto it = range.first; it != range.second; it++) {
++            // It keeps its ID and place among the others with it, or they'd be paired with the wrong ones.
++            TransformGroup group = drawData.transformGroups[drawData.worldTransformGroups[it->second]];
++            group.positionInterpolation = G_EX_COMPONENT_SKIP;
++            group.rotationInterpolation = G_EX_COMPONENT_SKIP;
++            group.scaleInterpolation = G_EX_COMPONENT_SKIP;
++            group.skewInterpolation = G_EX_COMPONENT_SKIP;
++            group.perspectiveInterpolation = G_EX_COMPONENT_SKIP;
++            group.vertexInterpolation = G_EX_COMPONENT_SKIP;
++            group.texcoordInterpolation = G_EX_COMPONENT_SKIP;
++            drawData.worldTransformGroups[it->second] = uint32_t(drawData.transformGroups.size());
++            drawData.transformGroups.emplace_back(group);
++        }
++    }
++
+     void RSP::popMatrixId(uint8_t count, bool proj) {
+         int &stackSize = proj ? extended.viewProjMatrixIdStackSize : extended.modelMatrixIdStackSize;
+         bool &stackChanged = proj ? extended.viewProjMatrixIdStackChanged : extended.modelMatrixIdStackChanged;
+diff --git a/src/hle/rt64_rsp.h b/src/hle/rt64_rsp.h
+index 61bb3b1..fb3506a 100644
+--- a/src/hle/rt64_rsp.h
++++ b/src/hle/rt64_rsp.h
+@@ -296,6 +296,7 @@ namespace RT64 {
+         void setViewportAlign(uint16_t ori, int16_t offx, int16_t offy);
+         void vertexTestZ(uint8_t vtxIndex);
+         void endVertexTestZ();
++        void skipMatrix(uint32_t address);
+         void matrixId(uint32_t id, bool push, bool proj, bool decompose, uint8_t pos, uint8_t rot, uint8_t scale, uint8_t skew, uint8_t persp, uint8_t vpos, uint8_t vtc, uint8_t tile, uint8_t lookat, uint8_t order, uint8_t aspect, uint8_t editable, bool idIsAddress, bool editGroup);
+         void popMatrixId(uint8_t count, bool proj);
+         void forceBranch(bool force);
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index b885ddb..1efc6c4 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -108,8 +108,7 @@ namespace RT64 {
+         drawCall.rectLeftOrigin = G_EX_ORIGIN_NONE;
+         drawCall.rectRightOrigin = G_EX_ORIGIN_NONE;
+         drawCall.rectAspect = G_EX_ASPECT_AUTO;
+-        drawCall.rectMotion[0] = 0;
+-        drawCall.rectMotion[1] = 0;
++        drawCall.rectMotion = {};
+         drawCall.scissorRect.reset();
+         drawCall.scissorMode = 0;
+         drawCall.scissorLeftOrigin = G_EX_ORIGIN_NONE;
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+index d78e392..a3834e4 100644
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -93,7 +93,7 @@ namespace RT64 {
+         }
+     }
+     
+-    RenderViewport convertViewportRect(FixedRect rect, hlslpp::float2 resScale, int32_t fbWidth, float aspectRatioScale, float extOriginPercentage, float horizontalMisalignment, uint16_t leftOrigin, uint16_t rightOrigin) {
++    RenderViewport convertViewportRect(FixedRect rect, hlslpp::float2 resScale, int32_t fbWidth, float aspectRatioScale, float extOriginPercentage, float horizontalMisalignment, uint16_t leftOrigin, uint16_t rightOrigin, bool exact = false) {
+         auto computeOrigin = [=](uint16_t origin) {
+             if (origin < G_EX_ORIGIN_NONE) {
+                 return ((fbWidth * origin) / G_EX_ORIGIN_RIGHT) * extOriginPercentage + (fbWidth / 2) * (1.0f - extOriginPercentage);
+@@ -112,10 +112,15 @@ namespace RT64 {
+             }
+         };
+         
+-        float left = std::round((computeOrigin(leftOrigin) + (rect.left(true) - computeOrigin(leftOrigin)) * aspectRatioScale) * resScale.x);
+-        float right = std::round((computeOrigin(rightOrigin) + (rect.right(true) - computeOrigin(rightOrigin)) * aspectRatioScale) * resScale.x);
+-        float top = std::round(rect.top(true) * resScale.y);
+-        float bottom = std::round(rect.bottom(true) * resScale.y);
++        // Recomp: a rectangle that moves by less than a pixel of the screen isn't moved to a whole one.
++        auto snap = [=](float coord) {
++            return exact ? coord : std::round(coord);
++        };
++
++        float left = snap((computeOrigin(leftOrigin) + (rect.left(true) - computeOrigin(leftOrigin)) * aspectRatioScale) * resScale.x);
++        float right = snap((computeOrigin(rightOrigin) + (rect.right(true) - computeOrigin(rightOrigin)) * aspectRatioScale) * resScale.x);
++        float top = snap(rect.top(true) * resScale.y);
++        float bottom = snap(rect.bottom(true) * resScale.y);
+         left = correctMisalignment(left, leftOrigin);
+         right = correctMisalignment(right, rightOrigin);
+         return RenderViewport(left, top, right - left, bottom - top);
+@@ -1723,13 +1728,14 @@ namespace RT64 {
+                                 horizontalMisalignment = p.horizontalMisalignment;
+                             }
+ 
+-                            RenderViewport viewportRect = convertViewportRect(call.callDesc.rect, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, horizontalMisalignment, call.callDesc.rectLeftOrigin, call.callDesc.rectRightOrigin);
++                            RenderViewport viewportRect = convertViewportRect(call.callDesc.rect, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, horizontalMisalignment, call.callDesc.rectLeftOrigin, call.callDesc.rectRightOrigin, call.callDesc.rectMotion.exact);
+ 
+                             // Recomp: a rectangle that moved is that much further back in an interpolated frame.
+-                            if ((call.callDesc.rectMotion[0] != 0) || (call.callDesc.rectMotion[1] != 0)) {
+-                                const float back = (1.0f - p.curFrameWeight) / 16.0f;
+-                                viewportRect.x -= std::round(call.callDesc.rectMotion[0] * back * invRatioScale * p.resolutionScale.x);
+-                                viewportRect.y -= std::round(call.callDesc.rectMotion[1] * back * p.resolutionScale.y);
++                            if (call.callDesc.rectMotion.exact) {
++                                const DrawRectMotion &motion = call.callDesc.rectMotion;
++                                const float back = 1.0f - p.curFrameWeight;
++                                viewportRect.x += ((motion.offset[0] - motion.moved[0] * back) / 64.0f) * invRatioScale * p.resolutionScale.x;
++                                viewportRect.y += ((motion.offset[1] - motion.moved[1] * back) / 64.0f) * p.resolutionScale.y;
+                             }
+ 
+                             triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };

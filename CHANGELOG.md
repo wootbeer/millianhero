@@ -116,6 +116,11 @@
   tried on a device yet.
 
 ### Fixed
+- The sky shook against the scenery when the camera moved: the renderer put it at whole N64 pixels, several of
+  the window's. It's now exactly where the game wants it, and the seams between its copies and rows are gone.
+- A bomb's shockwave seemed to be sucked back in at the end, above the original frame rate. The game hides it at
+  its largest by making it tiny, and that was drawn as if it shrank.
+- The bubbles under water in the intro jumped about, for the same reason: they start over from Bomberman's mouth.
 - Black areas at the sides of the intro's control room, sea and sky in widescreen.
 - Conveyor belts, rivers, waterfalls and other moving textures are as smooth as
   the rest above the original frame rate. They moved only 30 times a second.

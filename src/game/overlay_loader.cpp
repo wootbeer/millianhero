@@ -87,6 +87,7 @@ namespace {
     bool updated = true; // since the last picture sent
     bool sent = true;
     int pictures = 0;
+    int sent_pictures = 0;
 }
 
 // Each retrace, after the game's update (if it was time for one) and before its drawing.
@@ -103,12 +104,18 @@ extern "C" int bmh_send_picture(void) {
     sent = updated;
     updated = false;
     pictures++;
+    sent_pictures += sent ? 1 : 0;
     return sent ? 1 : 0;
 }
 
 // Pictures drawn so far, sent or not.
 extern "C" int bmh_picture_number(void) {
     return pictures;
+}
+
+// While a picture is drawn: its number among those sent, or 0 if it won't be.
+extern "C" int bmh_next_sent_picture(void) {
+    return updated ? sent_pictures + 1 : 0;
 }
 
 extern "C" int bmh_picture_sent(void) {

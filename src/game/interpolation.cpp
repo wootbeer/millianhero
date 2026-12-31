@@ -9,6 +9,10 @@
 // Each object's matrices also get an ID made of the object, its part and its model, so RT64 doesn't
 // have to guess which of several alike went where.
 //
+// Some parts jump while the rest of the model goes on: the bubbles in the intro start over from
+// Bomberman's mouth, and an explosion's ring is hidden by making it tiny once it's at its largest. In
+// between they'd have been seen on their way there, so those parts aren't interpolated (lib-patches/rt64/0050).
+//
 // Conveyor belts, rivers and waterfalls are a series of pictures, each the one before moved a little.
 // RT64 gets the picture before with each, to move the texture in between too (lib-patches/rt64/0043).
 //
@@ -19,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "recomp.h"
 
@@ -47,6 +52,18 @@ namespace {
     constexpr int kExplosion = 0x06;
     constexpr int kGoalArrows = 0x40;
 
+    // A part jumps if it moves this far in one update, and this many times as far as in the one before,
+    // or gets this much smaller at once. While the others move much too, it's a limb taking another
+    // pose, which must stay together with the rest, unless it was hidden before or the whole model went far.
+    constexpr double kPartJump = 60.0;
+    constexpr size_t kMostParts = 2;
+    constexpr double kOthersMove = 12.0;
+    constexpr double kModelJump = 200.0;
+    constexpr double kJumpTimes = 8.0;
+    constexpr double kLeastMove = 2.0;
+    constexpr double kShrink = 0.25;
+    constexpr double kHidden = 0.05; // the size
+
     constexpr uint32_t kCameraId = 0x424D0001;
     constexpr uint32_t kObjectId = 0x43000000;
     constexpr uint32_t kPlayer2Id = 0x44000000;
@@ -58,6 +75,8 @@ namespace {
     struct Camera {
         double eye[3];
         double look[3];
+        double right[3];
+        double up[3];
         bool valid;
     };
     Camera last_camera{};
@@ -65,6 +84,24 @@ namespace {
     uint32_t part = 0;
     bool player2 = false; // drawing player 2, who is in player 1's objects for that
     float model_times[kModelCount]{};
+
+    // Where the parts of an object's model were in the last picture sent.
+    struct Part {
+        double place[3];
+        double size;
+        double moved;
+        double shrunk; // its size, by the size it had before
+        uint32_t address;
+    };
+    struct ModelState {
+        uint32_t model = 0;
+        int picture = 0;
+        std::vector<Part> parts;
+    };
+    ModelState model_states[2][kObjectCount][4];
+    std::vector<Part> new_parts;
+    uint32_t drawn_model = 0;
+    gpr drawn_from = 0;
 
     struct TextureState {
         uint32_t series;
@@ -115,6 +152,7 @@ namespace {
             cmd(flags, 0);
         }
         void pop_group() { cmd(0x6400000D, 1); }
+        void skip_matrix(uint32_t address) { cmd(0x64000036, address); } // gEXSkipMatrix
     };
 
     // Tells RT64 how the object's animated textures move. The series (bytes): 4 the textures' numbers and
@@ -185,6 +223,75 @@ namespace {
         out[2] = a[0] * b[1] - a[1] * b[0];
     }
 
+    // Finds the parts that jumped since the last picture sent among what's drawn from drawn_from on.
+    void skip_jumped_parts(uint8_t* rdram, List& list) {
+        const int picture = bmh_next_sent_picture();
+        if (picture == 0 || object >= kObjectCount || part >= 4 || drawn_from == 0) {
+            return;
+        }
+        new_parts.clear();
+        for (gpr at = drawn_from; at < list.head; at += 8) {
+            if (((uint32_t)MEM_W(0, at) >> 16) != 0x0102) { // gSPMatrix: a model's, loaded
+                continue;
+            }
+            const uint32_t address = (uint32_t)MEM_W(4, at);
+            const gpr matrix = kseg0(0x80000000 | (address & 0x7FFFFF));
+            const auto value = [&](int i) { return MEM_H(i * 2, matrix) + MEM_HU(32 + i * 2, matrix) / 65536.0; };
+            Part now{};
+            now.address = address;
+            now.size = std::sqrt(value(0) * value(0) + value(1) * value(1) + value(2) * value(2));
+            for (int i = 0; i < 3; i++) {
+                // From in front of the camera back to the world.
+                now.place[i] = value(12) * last_camera.right[i] + value(13) * last_camera.up[i] +
+                    value(14) * last_camera.look[i] + last_camera.eye[i];
+            }
+            now.shrunk = 1.0;
+            new_parts.push_back(now);
+        }
+
+        ModelState& state = model_states[player2 ? 1 : 0][object][part];
+        if (state.model == drawn_model && state.picture + 1 == picture && state.parts.size() == new_parts.size()) {
+            size_t jumped = 0, far = 0;
+            double others = 0.0;
+            const auto jumps = [](const Part& now, const Part& before) {
+                return now.moved > kPartJump && now.moved > kJumpTimes * std::max(before.moved, kLeastMove);
+            };
+            for (size_t i = 0; i < new_parts.size(); i++) {
+                Part& now = new_parts[i];
+                const Part& before = state.parts[i];
+                double distance = 0.0;
+                for (int j = 0; j < 3; j++) {
+                    distance += (now.place[j] - before.place[j]) * (now.place[j] - before.place[j]);
+                }
+                now.moved = std::sqrt(distance);
+                now.shrunk = now.size / std::max(before.size, 1e-6);
+                if (jumps(now, before)) {
+                    jumped++;
+                    far += now.moved > kModelJump ? 1 : 0;
+                }
+            }
+            const auto vanishes = [](const Part& now, const Part& before) {
+                return now.shrunk < kShrink && before.shrunk > 2.0 * kShrink && before.size > kHidden;
+            };
+            for (size_t i = 0; i < new_parts.size(); i++) {
+                if (!jumps(new_parts[i], state.parts[i]) && !vanishes(new_parts[i], state.parts[i])) {
+                    others = std::max(others, new_parts[i].moved);
+                }
+            }
+            const bool alone = jumped <= kMostParts && new_parts.size() > 2 * kMostParts && others < kOthersMove;
+            const bool whole_model = jumped * 2 > new_parts.size() && far == jumped;
+            for (const Part& now : new_parts) {
+                const Part& before = state.parts[&now - new_parts.data()];
+                if (vanishes(now, before) || (jumps(now, before) && (alone || before.size < kHidden || whole_model))) {
+                    list.skip_matrix(now.address);
+                }
+            }
+        }
+        state.model = drawn_model;
+        state.picture = picture;
+        state.parts.swap(new_parts);
+    }
+
     bool normalize(double* v) {
         const double length = std::sqrt(dot(v, v));
         if (!(length > 1e-6) || !std::isfinite(length)) {
@@ -224,6 +331,8 @@ extern "C" void bmh_camera(uint8_t* rdram, void* ctx_ptr) {
     for (int i = 0; i < 3; i++) {
         camera.eye[i] = eye[i];
         camera.look[i] = look[i];
+        camera.right[i] = right[i];
+        camera.up[i] = up[i];
         distance += (eye[i] - last_camera.eye[i]) * (eye[i] - last_camera.eye[i]);
     }
     if (!std::isfinite(distance)) {
@@ -288,9 +397,13 @@ extern "C" void bmh_object_begin(uint8_t* rdram, uint32_t at, uint32_t model) {
         texture_motion(rdram, list, kObjects + object * kObjectSize);
     }
     list.group(id, true, false, true);
+    drawn_model = model;
+    drawn_from = list.head;
 }
 
 extern "C" void bmh_object_end(uint8_t* rdram, uint32_t at) {
     List list(rdram, kseg0(at));
+    skip_jumped_parts(rdram, list);
     list.pop_group();
+    drawn_from = 0;
 }

@@ -18,6 +18,7 @@ void bmh_retrace(uint8_t* rdram);
 int bmh_send_picture(void);
 int bmh_picture_sent(void);
 int bmh_picture_number(void);
+int bmh_next_sent_picture(void);
 void bmh_camera(uint8_t* rdram, void* ctx);
 void bmh_object(uint32_t id, uint32_t part);
 void bmh_object_begin(uint8_t* rdram, uint32_t at, uint32_t model);
