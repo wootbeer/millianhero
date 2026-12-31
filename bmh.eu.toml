@@ -366,7 +366,7 @@ text = "ctx->r5 = (gpr)(int32_t)bmh_music_volume(rdram, (uint32_t)ctx->r4, (uint
 [[patches.hook]]
 func = "eu_alSndpSetVol"
 before_vram = 0x80035410
-text = "ctx->r5 = (gpr)(int32_t)bmh_effects_volume((uint32_t)ctx->r5); // bmh: sound volumes"
+text = "ctx->r5 = (gpr)(int32_t)bmh_effects_volume(rdram, (uint32_t)ctx->r4, (uint32_t)ctx->r5); // bmh: sound volumes"
 
 # Keep Stats Between Sessions: the stats load and save this version leaves too
 # empty (the Japanese version's func_80025778 and func_80025814).

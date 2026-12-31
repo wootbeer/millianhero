@@ -111,7 +111,8 @@ namespace {
         row->set_flex_direction(recompui::FlexDirection::Row);
         row->set_justify_content(recompui::JustifyContent::Center);
         row->set_gap(12.0f);
-        row->set_margin_bottom(12.0f);
+        row->set_margin_top(6.0f);
+        row->set_margin_bottom(6.0f);
         row->set_as_navigation_container(recompui::NavigationType::Horizontal);
         for (const RomChoice* choice : loaded) {
             recompui::Button* button = context.create_element<recompui::Button>(row, choice->language, recompui::ButtonStyle::Basic, recompui::ButtonSize::Large);
@@ -337,8 +338,6 @@ namespace {
         const recomp::GameEntry& menu_game = selected_game();
         recompui::GameOptionsMenu* options = menu->init_game_options_menu(
             menu_game.game_id, menu_game.mod_game_id, "Bomberman Hero", menu_game.thumbnail_bytes, recompui::GameOptionsMenuLayout::Center);
-        add_flags(options, loaded);
-
         // Made as the menu's start option, which the launcher focuses when it
         // shows; its callback is replaced with ours.
         if (loaded.empty()) {
@@ -348,6 +347,7 @@ namespace {
             options->add_start_game_or_load_rom_option("Start Game", "Start Game")->set_callback([] { start_game(selected_game()); });
             // Co-op online, on the picked version (both players need the same one).
             options->add_option("Netplay", [] { bmh::online_menu::open(selected_game().game_id); });
+            add_flags(options, loaded);
             // A ROM loaded later takes the place of the one before it of its kind.
             options->add_option(loaded.size() < std::size(rom_choices) ? "Load Another ROM" : "Change ROM", load_rom);
         }

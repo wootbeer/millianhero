@@ -208,7 +208,7 @@ void bmh::config::add_sound_effect_options(recomp::config::Config& sound) {
     options_added = true;
     recompui::config::set_option_order(recompui::config::sound::id, {
         recompui::config::sound::options::main_volume, "music_volume", "sound_effects_volume",
-        headphones_id, night_id, bass_id, echo_id,
+        "even_repeated_sounds", headphones_id, night_id, bass_id, echo_id,
     });
 }
 

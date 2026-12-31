@@ -10,6 +10,8 @@
 - Graphics tab: Ambient Occlusion, soft shading in corners and under things (Off, Low, High).
 - Graphics tab: Glow, light from explosions and pickups on what's around them (Off, Low, High).
 - Graphics tab: Field of View, 40 to 75 degrees, 50 being the game's own. Netplay always uses 50.
+- Sound tab: Even Out Repeated Sounds (on by default), which keeps many of the same sound at once, like a handful
+  of gems or a chain of explosions, from getting much louder than one.
 - Graphics tab: Resolution goes up to 8x (3x, 4x, 5x, 6x and 8x are new), and Downsampling Quality works with
   each of them, up to 16x in all.
 - Graphics tab: Automatic Resolution, which lowers the resolution while the graphics card can't keep up.
@@ -118,6 +120,7 @@
   tried on a device yet.
 
 ### Fixed
+- Options with many choices, like the player colors, were squeezed onto one line. They go on in the next.
 - The base's room in the scene after Area 1 was black at its open side in widescreen, and its desk was cut off at
   the picture's bottom edge.
 - The sky shook against the scenery when the camera moved: the renderer put it at whole N64 pixels, several of

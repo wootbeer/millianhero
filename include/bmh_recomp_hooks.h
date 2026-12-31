@@ -39,7 +39,7 @@ void bmh_frame_swap(uint8_t* rdram, void* ctx);
 // src/main/sound_volumes.cpp: the Sound tab's volumes, at the start of
 // alSeqpSetVol and alSndpSetVol (bmh.<version>.toml, "Sound volumes").
 uint32_t bmh_music_volume(uint8_t* rdram, uint32_t player, uint32_t volume);
-uint32_t bmh_effects_volume(uint32_t volume);
+uint32_t bmh_effects_volume(uint8_t* rdram, uint32_t player, uint32_t volume);
 
 // src/game/english_text.cpp: the Japanese version with English text, as a
 // menu message (its number, x and table) or the arrow beside a yes/no (its
