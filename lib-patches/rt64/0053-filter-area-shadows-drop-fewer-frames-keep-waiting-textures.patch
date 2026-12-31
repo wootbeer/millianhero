@@ -1,0 +1,672 @@
+diff --git a/include/rt64_extended_gbi.h b/include/rt64_extended_gbi.h
+index 9a91f2b..67d7f9f 100644
+--- a/include/rt64_extended_gbi.h
++++ b/include/rt64_extended_gbi.h
+@@ -118,6 +118,10 @@
+ // Recomp: the rectangles from here on are the HUD, which has its own setting (setSmoothRects).
+ #define G_EX_BILERP_HUD             0x3
+ 
++// Recomp: added to the above for a shadow on the ground, one 32x32 texture, by its shape. See setShadowQuality().
++#define G_EX_SHADOW_ROUND           (0x1 << 2)
++#define G_EX_SHADOW_SQUARE          (0x2 << 2)
++
+ #define G_EX_ASPECT_AUTO            0x0
+ #define G_EX_ASPECT_STRETCH         0x1
+ #define G_EX_ASPECT_ADJUST          0x2
+diff --git a/src/gbi/rt64_gbi_extended.cpp b/src/gbi/rt64_gbi_extended.cpp
+index 12b80bb..a8e2b47 100644
+--- a/src/gbi/rt64_gbi_extended.cpp
++++ b/src/gbi/rt64_gbi_extended.cpp
+@@ -166,7 +166,7 @@ namespace RT64 {
+         }
+ 
+         void forceTrueBilerpV1(State *state, DisplayList **dl) {
+-            const uint8_t mode = (*dl)->p1(0, 2);
++            const uint8_t mode = (*dl)->p1(0, 4);
+             state->rdp->forceTrueBilerp(mode);
+         }
+ 
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+index 1fa835b..e2b6cae 100644
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -65,6 +65,7 @@ namespace RT64 {
+         uint32_t forceUpscale2D : 1;
+         uint32_t forceTrueBilerp : 2;
+         uint32_t forceScaleLOD : 1;
++        uint32_t shadowShape : 2; // Recomp: G_EX_SHADOW_*, for the game's own shadows.
+     };
+ 
+     // Recomp: see gEXSetRectMotion. In 1/64 of a pixel.
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+index 43bfb48..46f8fb8 100644
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -1225,7 +1225,8 @@ namespace RT64 {
+     }
+     
+     void RDP::forceTrueBilerp(uint8_t mode) {
+-        extended.drawExtendedFlags.forceTrueBilerp = mode;
++        extended.drawExtendedFlags.forceTrueBilerp = mode & 0x3;
++        extended.drawExtendedFlags.shadowShape = (mode >> 2) & 0x3;
+         state->updateDrawStatusAttribute(DrawAttribute::ExtendedFlags);
+     }
+ 
+diff --git a/src/hle/rt64_rdp_tmem.cpp b/src/hle/rt64_rdp_tmem.cpp
+index f011536..ecfae30 100644
+--- a/src/hle/rt64_rdp_tmem.cpp
++++ b/src/hle/rt64_rdp_tmem.cpp
+@@ -18,8 +18,7 @@ namespace RT64 {
+     // TextureManager
+ 
+     void TextureManager::uploadEmpty(State *state, TextureCache *textureCache, uint64_t creationFrame, uint16_t width, uint16_t height, uint64_t replacementHash) {
+-        if (hashSet.find(replacementHash) == hashSet.end()) {
+-            hashSet.insert(replacementHash);
++        if (hashFrames.insert_or_assign(replacementHash, creationFrame).second) {
+             textureCache->queueGPUUploadTMEM(replacementHash, creationFrame, nullptr, 0, width, height, 0, LoadTile(), false);
+         }
+     }
+@@ -32,8 +31,7 @@ namespace RT64 {
+         XXH3_64bits_update(&xxh3, &byteOffset, sizeof(byteOffset));
+         XXH3_64bits_update(&xxh3, &byteCount, sizeof(byteCount));
+         const uint64_t hash = XXH3_64bits_digest(&xxh3);
+-        if (hashSet.find(hash) == hashSet.end()) {
+-            hashSet.insert(hash);
++        if (hashFrames.insert_or_assign(hash, creationFrame).second) {
+             textureCache->queueGPUUploadTMEM(hash, creationFrame, TMEM, RDP_TMEM_BYTES, width, height, 0, LoadTile(), false);
+         }
+         
+@@ -53,8 +51,7 @@ namespace RT64 {
+     uint64_t TextureManager::uploadTexture(State *state, const LoadTile &loadTile, TextureCache *textureCache, uint64_t creationFrame, uint16_t width, uint16_t height, uint32_t tlut) {
+         const uint8_t *TMEM = reinterpret_cast<const uint8_t *>(state->rdp->TMEM);
+         uint64_t hash = TMEMHasher::hash(TMEM, loadTile, width, height, tlut, TMEMHasher::CurrentHashVersion);
+-        if (hashSet.find(hash) == hashSet.end()) {
+-            hashSet.insert(hash);
++        if (hashFrames.insert_or_assign(hash, creationFrame).second) {
+ 
+             // Rice packs name textures by a hash of the RDRAM they were loaded from.
+             std::string riceKey;
+@@ -200,9 +197,14 @@ namespace RT64 {
+         }
+     }
+ 
++    uint64_t TextureManager::lastFrame(uint64_t hash) const {
++        const auto it = hashFrames.find(hash);
++        return (it != hashFrames.end()) ? it->second : 0;
++    }
++
+     void TextureManager::removeHashes(const std::vector<uint64_t> &hashes) {
+         for (uint64_t hash : hashes) {
+-            hashSet.erase(hash);
++            hashFrames.erase(hash);
+         }
+     }
+ };
+\ No newline at end of file
+diff --git a/src/hle/rt64_rdp_tmem.h b/src/hle/rt64_rdp_tmem.h
+index 3708220..fd4646d 100644
+--- a/src/hle/rt64_rdp_tmem.h
++++ b/src/hle/rt64_rdp_tmem.h
+@@ -4,6 +4,8 @@
+ 
+ #pragma once
+ 
++#include <unordered_map>
++
+ #include <set>
+ 
+ #include "hle/rt64_draw_call.h"
+@@ -13,13 +15,14 @@ namespace RT64 {
+     struct State;
+ 
+     struct TextureManager {
+-        std::set<uint64_t> hashSet;
++        std::unordered_map<uint64_t, uint64_t> hashFrames; // Recomp: the last frame that asked for each texture.
+         std::set<uint64_t> dumpedSet;
+ 
+         void uploadEmpty(State *state, TextureCache *textureCache, uint64_t creationFrame, uint16_t width, uint16_t height, uint64_t replacementHash);
+         uint64_t uploadTMEM(State *state, const LoadTile &loadTile, TextureCache *textureCache, uint64_t creationFrame, uint16_t byteOffset, uint16_t byteCount, uint16_t width, uint16_t height, uint32_t tlut);
+         uint64_t uploadTexture(State *state, const LoadTile &loadTile, TextureCache *textureCache, uint64_t creationFrame, uint16_t width, uint16_t height, uint32_t tlut);
+         void dumpTexture(uint64_t hash, State *state, const LoadTile &loadTile, uint16_t width, uint16_t height, uint32_t tlut);
++        uint64_t lastFrame(uint64_t hash) const;
+         void removeHashes(const std::vector<uint64_t> &hashes);
+     };
+ };
+\ No newline at end of file
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index 9b99b99..32e7776 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -1630,7 +1630,7 @@ namespace RT64 {
+ 
+         // Evict from the texture cache that are too old and should no longer be maintained.
+         // The texture manager should also be notified of any hashes that were removed.
+-        if (ext.textureCache->evict(workloadCounter, evictedTextureHashes)) {
++        if (ext.textureCache->evict(workloadCounter, evictedTextureHashes, [this](uint64_t hash) { return textureManager.lastFrame(hash); })) {
+             textureManager.removeHashes(evictedTextureHashes);
+         }
+ 
+diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
+index 996165c..06a2938 100644
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -394,6 +394,9 @@ namespace RT64 {
+         const bool usingMSAA = (targetManager.multisampling.sampleCount > 1);
+ 
+         rendererCPUProfiler.start();
++        const auto readyingStart = std::chrono::steady_clock::now();
++        double graphicsMs = 0.0;
++        double waitingMs = 0.0;
+ 
+         const bool aspectRatioAdjustment = (abs(workloadConfig.aspectRatioScale - 1.0f) > 1e-6f);
+         const bool processProjections = aspectRatioAdjustment || prevFrame.matched|| curFrame.isDebuggerCameraEnabled(*this);
+@@ -954,13 +957,17 @@ namespace RT64 {
+             const auto drawingStart = std::chrono::steady_clock::now();
+             ext.workloadGraphicsWorker->execute();
+             ext.workloadGraphicsWorker->wait();
+-            automaticResolution.addTime(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drawingStart).count());
++            const double drawingMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drawingStart).count();
++            automaticResolution.addTime(drawingMs);
++            waitingMs += drawingMs;
+             workerMutex.unlock();
+ 
+             // Update the GPU profiler with the results from the timestamps of the frame.
+             queryPool->queryResults();
+             const uint64_t *frameTimestamps = queryPool->getResults();
+-            rendererGPUProfiler.log(double(frameTimestamps[1] - frameTimestamps[0]) / 1000000.0);
++            const double timestampsMs = double(frameTimestamps[1] - frameTimestamps[0]) / 1000000.0;
++            rendererGPUProfiler.log(timestampsMs);
++            graphicsMs += timestampsMs;
+ 
+             // Indicate to the texture cache it's safe to delete the textures if no locks are active.
+             ext.textureCache->decrementLock();
+@@ -972,6 +979,14 @@ namespace RT64 {
+ 
+         framebufferRenderer->advanceFrame(workloadConfig.raytracingEnabled);
+         rendererCPUProfiler.end();
++        {
++            FrameTimes times;
++            times.pictures = 1;
++            times.graphicsMs = graphicsMs;
++            times.processorMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - readyingStart).count() - waitingMs;
++            addFrameTimes(times);
++        }
++
+         rendererCPUProfiler.log();
+         rendererCPUProfiler.reset();
+ #if defined(__ANDROID__)
+@@ -1211,7 +1226,15 @@ namespace RT64 {
+                         const int64_t currentTimeMicro = workloadTimer.elapsedMicroseconds() - setupTimeMicro;
+                         const int64_t expectedTimeMicro = frame * maxTimePerFrameMicro;
+                         const int64_t measuredFrameMicro = renderTimeTotalMicro / framesRendered;
+-                        if ((currentTimeMicro > expectedTimeMicro) || ((currentTimeMicro + measuredFrameMicro) > adjustedTimeWindowMicro)) {
++                        // Recomp: being late alone is no reason to leave a picture out, as long as the rest still fit, or
++                        // nearly do: 8.6 ms for each of 4 in 33.3 ms showed only 3 of them. What runs over is made up for when the
++                        // next workload is waiting (skipWorkloadNow), so it never adds up to more than a picture.
++                        const int64_t slackMicro = maxTimePerFrameMicro / 2;
++                        const int64_t remainingFrames = displayFrames - frame;
++                        const bool restFits = (currentTimeMicro + measuredFrameMicro * remainingFrames) <= (adjustedTimeWindowMicro + slackMicro);
++                        const bool tooLate = currentTimeMicro > (expectedTimeMicro + maxTimePerFrameMicro);
++                        const bool noTime = (currentTimeMicro + measuredFrameMicro) > (adjustedTimeWindowMicro + slackMicro);
++                        if (!restFits && (tooLate || noTime)) {
+                             displayTicks += workload.viOriginalRate;
+                             skippedFrames = true;
+                             continue;
+@@ -1293,6 +1316,12 @@ namespace RT64 {
+                     framesRendered++;
+                 }
+ 
++                if (framesRendered < displayFrames) {
++                    FrameTimes times;
++                    times.dropped = displayFrames - framesRendered;
++                    addFrameTimes(times);
++                }
++
+                 // Recomp: BMH_PACING_LOG=1 writes each game frame's frame pacing to bmh_pacing.log
+                 // (the game's rate, the display rate, the frames generated and rendered, skips and timing resets),
+                 // to see on someone's machine why motion is uneven at the display rate.
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+index a3834e4..abf89a3 100644
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1480,6 +1480,7 @@ namespace RT64 {
+         const float aspectRatioScale = adjustRatio ? (p.aspectRatioTarget / p.aspectRatioSource) : 1.0f;
+         InstanceDrawCall instanceDrawCall;
+         const bool pixelLighting = getPixelLighting();
++        const ShadowQuality shadowQuality = getShadowQuality();
+         interop::RenderIndices renderIndices = {};
+         uint32_t globalCallIndex = 0;
+         const float wideWidth = p.fbWidth * p.resolutionScale.x;
+@@ -1496,8 +1497,10 @@ namespace RT64 {
+         RenderViewport viewportClip;
+ 
+         // The scene effects go after the last projection that's the 3D scene, so that the HUD isn't changed by them.
+-        uint32_t sceneEffectsProjection = UINT32_MAX;
+-        if (p.sceneEffects && (p.fbStorage->colorTarget != nullptr) && !p.rtEnabled && SceneEffects::wanted()) {
++        uint32_t lastSceneProjection = UINT32_MAX;
++        const bool sceneEffectsWanted = SceneEffects::wanted();
++        const bool filterMask = p.sceneEffects && (p.fbStorage->colorTarget != nullptr) && !p.rtEnabled && getScreenFilterOverlayOnly();
++        if (p.sceneEffects && (p.fbStorage->colorTarget != nullptr) && !p.rtEnabled && (sceneEffectsWanted || filterMask)) {
+             for (uint32_t pr = 0; pr < fbPair.projectionCount; pr++) {
+                 const Projection &proj = fbPair.projections[pr];
+                 if ((proj.type != Projection::Type::Perspective) || proj.scissorRect.isNull()) {
+@@ -1506,13 +1509,15 @@ namespace RT64 {
+ 
+                 for (uint32_t d = 0; d < proj.gameCallCount; d++) {
+                     if (proj.gameCalls[d].callDesc.otherMode.zUpd()) {
+-                        sceneEffectsProjection = pr;
++                        lastSceneProjection = pr;
+                         break;
+                     }
+                 }
+             }
+         }
+ 
++        const uint32_t sceneEffectsProjection = sceneEffectsWanted ? lastSceneProjection : UINT32_MAX;
++
+         for (uint32_t pr = 0; (pr < fbPair.projectionCount) && (globalCallIndex < p.maxGameCall); pr++) {
+             const Projection &proj = fbPair.projections[pr];
+             if (proj.scissorRect.isNull()) {
+@@ -1577,6 +1582,17 @@ namespace RT64 {
+                 renderIndices.rdpTileCount = call.callDesc.tileCount;
+                 renderIndices.highlightColor = call.debuggerDesc.highlightColor;
+                 renderIndices.pixelLighting = (pixelLighting && !call.shaderDesc.flags.rect && (proj.type != Projection::Type::Triangle)) ? 1 : 0;
++                renderIndices.shadow = 0;
++                if ((call.callDesc.extendedFlags.shadowShape != 0) && (shadowQuality != ShadowQuality::Original)) {
++                    renderIndices.shadow = call.callDesc.extendedFlags.shadowShape | ((shadowQuality == ShadowQuality::Soft) ? SHADOW_SOFT : 0);
++                }
++
++                renderIndices.filterMask = FILTER_MASK_NONE;
++                if (filterMask) {
++                    const bool overlay = call.shaderDesc.flags.rect && call.shaderDesc.flags.usesTexture0 && (lastSceneProjection != UINT32_MAX) && (pr > lastSceneProjection);
++                    renderIndices.filterMask = overlay ? FILTER_MASK_OVERLAY : FILTER_MASK_SCENE;
++                }
++
+                 renderIndicesVector.push_back(renderIndices);
+ 
+                 uint32_t cycleType = call.callDesc.otherMode.cycleType();
+@@ -1597,6 +1613,10 @@ namespace RT64 {
+                         else {
+                             clearRect.color = toRenderColor(ColorConverter::RGBA16::toRGBAF(call.callDesc.fillColor & 0xFFFF));
+                         }
++
++                        if (filterMask) {
++                            clearRect.color.a = 0.0f;
++                        }
+                     }
+ 
+                     float invRatioScale = 1.0f / aspectRatioScale;
+diff --git a/src/render/rt64_screen_filter.h b/src/render/rt64_screen_filter.h
+index c2ae1d3..ced716e 100644
+--- a/src/render/rt64_screen_filter.h
++++ b/src/render/rt64_screen_filter.h
+@@ -23,6 +23,12 @@ namespace RT64 {
+     void setScreenFilter(ScreenFilter filter);
+     ScreenFilter getScreenFilter();
+ 
++    // Whether the filter is only on the images drawn over the 3D scene (the
++    // HUD, text), and not on the scene. Off without a filter. Safe to set from
++    // any thread.
++    void setScreenFilterOverlayOnly(bool overlayOnly);
++    bool getScreenFilterOverlayOnly();
++
+     // A glow around the picture's bright, strongly coloured parts (lava,
+     // neon, energy shots), applied by the VI pass on top of any filter.
+     // Safe to set from any thread.
+@@ -85,6 +91,17 @@ namespace RT64 {
+     void setAmbientOcclusion(float intensity);
+     float getAmbientOcclusion();
+ 
++    // How the shadows the game marks (G_EX_SHADOW_*) look. It applies from the
++    // next frame. Safe to set from any thread.
++    enum class ShadowQuality : uint32_t {
++        Original = 0, // its texture
++        Smooth = 1, // the same shape with a clean edge
++        Soft = 2, // fading out toward the edge
++    };
++
++    void setShadowQuality(ShadowQuality quality);
++    ShadowQuality getShadowQuality();
++
+     // Lights the game's things give off, in its own world and units. They
+     // brighten the surfaces around them, after the scene is drawn and before
+     // the HUD is. Up to SCENE_EFFECTS_MAX_LIGHTS are used. Safe to set from any
+@@ -135,6 +152,18 @@ namespace RT64 {
+     void countPresent();
+     uint64_t getPresentCount();
+ 
++    // What drawing took since the last call of takeFrameTimes, all pictures
++    // together: getting them ready, and the graphics card's part.
++    struct FrameTimes {
++        uint32_t pictures = 0;
++        uint32_t dropped = 0; // in-between pictures left out for lack of time
++        double processorMs = 0.0;
++        double graphicsMs = 0.0;
++    };
++
++    void addFrameTimes(const FrameTimes &times);
++    FrameTimes takeFrameTimes();
++
+     // Whether rectangles (2D images) are always filtered: the ones the game
+     // marks as its HUD (G_EX_BILERP_HUD), and all the others.
+     void setSmoothRects(bool hud, bool others);
+diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
+index cbcd16c..83ca4a6 100644
+--- a/src/render/rt64_texture_cache.cpp
++++ b/src/render/rt64_texture_cache.cpp
+@@ -413,7 +413,7 @@ namespace RT64 {
+         return true;
+     }
+ 
+-    bool TextureMap::evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes) {
++    bool TextureMap::evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes, const std::function<uint64_t(uint64_t)> &lastAskedFrame) {
+         evictedHashes.clear();
+ 
+         auto it = accessList.rbegin();
+@@ -428,7 +428,9 @@ namespace RT64 {
+             const uint64_t maxAge = std::clamp(it->second - creationFrames[it->first], MinimumMaxAge, MaximumMaxAge);
+ 
+             // Evict all entries that are present in the access list and are older than the frame by the specified margin.
+-            if (age >= maxAge) {
++            // Recomp: but not what a frame still waiting to be drawn needs. The access list only has the drawn ones, so an
++            // animated texture that comes back after as many frames as the margin was gone by the time its frame was drawn.
++            if ((age >= maxAge) && ((submissionFrame - lastAskedFrame(hashes[it->first])) >= MinimumMaxAge)) {
+                 const uint32_t textureIndex = it->first;
+                 const uint64_t textureHash = hashes[textureIndex];
+                 evictedTextures.emplace_back(textures[textureIndex]);
+@@ -2098,7 +2100,7 @@ namespace RT64 {
+         return textureMap.get(textureIndex);
+     }
+ 
+-    bool TextureCache::evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes) {
++    bool TextureCache::evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes, const std::function<uint64_t(uint64_t)> &lastAskedFrame) {
+         std::unique_lock lock(textureMapMutex);
+ 
+         // This is called for every frame: have the upload thread look at a changed setting.
+@@ -2106,7 +2108,7 @@ namespace RT64 {
+             uploadQueueChanged.notify_all();
+         }
+ 
+-        return textureMap.evict(submissionFrame, evictedHashes);
++        return textureMap.evict(submissionFrame, evictedHashes, lastAskedFrame);
+     }
+ 
+     void TextureCache::incrementLock() {
+diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
+index 5de7c5d..8ec017e 100644
+--- a/src/render/rt64_texture_cache.h
++++ b/src/render/rt64_texture_cache.h
+@@ -4,6 +4,8 @@
+ 
+ #pragma once
+ 
++#include <functional>
++
+ #include <atomic>
+ #include <condition_variable>
+ #include <filesystem>
+@@ -155,7 +157,7 @@ namespace RT64 {
+         void add(uint64_t hash, uint64_t creationFrame, Texture *texture);
+         void replace(uint64_t hash, Texture *texture, bool shiftedByHalf, bool referenceCounted);
+         bool use(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex, interop::float2 &textureScale, interop::float3 &textureDimensions, bool &textureReplaced, bool &hasMipmaps, bool &shiftedByHalf, bool &enhanced);
+-        bool evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes);
++        bool evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes, const std::function<uint64_t(uint64_t)> &lastAskedFrame);
+         void incrementLock();
+         void decrementLock();
+         Texture *get(uint32_t index) const;
+@@ -268,7 +270,7 @@ namespace RT64 {
+         void setReplacementShift(uint64_t hash, ReplacementShift shift);
+         void setReplacementOperation(uint64_t hash, ReplacementOperation operation);
+         void removeUnusedEntriesFromDatabase();
+-        bool evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes);
++        bool evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes, const std::function<uint64_t(uint64_t)> &lastAskedFrame);
+         void incrementLock();
+         void decrementLock();
+         void waitForAllStreamThreads(bool clearQueueImmediately);
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index 8f8a79c..f255373 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -9,6 +9,7 @@
+ #include <atomic>
+ #include <mutex>
+ #include <iterator>
++#include <utility>
+ 
+ #include "shared/rt64_bloom.h"
+ #include "shared/rt64_hlsl.h"
+@@ -31,6 +32,46 @@ namespace RT64 {
+         return ScreenFilter(screenFilter.load(std::memory_order_relaxed));
+     }
+ 
++    static std::atomic<bool> screenFilterOverlayOnly{ false };
++
++    void setScreenFilterOverlayOnly(bool overlayOnly) {
++        screenFilterOverlayOnly.store(overlayOnly, std::memory_order_relaxed);
++    }
++
++    bool getScreenFilterOverlayOnly() {
++        return screenFilterOverlayOnly.load(std::memory_order_relaxed) && (getScreenFilter() != ScreenFilter::None);
++    }
++
++    // Frame times
++
++    static std::mutex frameTimesMutex;
++    static FrameTimes frameTimes;
++
++    void addFrameTimes(const FrameTimes &times) {
++        const std::scoped_lock lock(frameTimesMutex);
++        frameTimes.pictures += times.pictures;
++        frameTimes.dropped += times.dropped;
++        frameTimes.processorMs += times.processorMs;
++        frameTimes.graphicsMs += times.graphicsMs;
++    }
++
++    FrameTimes takeFrameTimes() {
++        const std::scoped_lock lock(frameTimesMutex);
++        return std::exchange(frameTimes, {});
++    }
++
++    // Shadows
++
++    static std::atomic<uint32_t> shadowQuality{ uint32_t(ShadowQuality::Original) };
++
++    void setShadowQuality(ShadowQuality quality) {
++        shadowQuality.store(uint32_t(quality), std::memory_order_relaxed);
++    }
++
++    ShadowQuality getShadowQuality() {
++        return ShadowQuality(shadowQuality.load(std::memory_order_relaxed));
++    }
++
+     // Bloom
+ 
+     static std::atomic<uint32_t> bloomSetting{ uint32_t(Bloom::Off) };
+@@ -472,6 +513,7 @@ namespace RT64 {
+         pushConstants.textureResolution = { float(p.textureWidth), float(p.textureHeight) };
+         pushConstants.gamma = p.vi->gamma();
+         pushConstants.screenFilter = uint32_t(getScreenFilter());
++        pushConstants.filterMasked = getScreenFilterOverlayOnly() ? 1 : 0;
+ 
+         // Scanlines follow the TV's lines: a 480-line frame is two interlaced
+         // fields of 240, so it gets 240 lines like the rest.
+diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
+index 36202b9..4795df1 100644
+--- a/src/shaders/RasterPS.hlsl
++++ b/src/shaders/RasterPS.hlsl
+@@ -46,6 +46,32 @@ float sampleBackgroundDepth(int2 pixelPos, uint sampleCount) {
+ }
+ #endif
+ 
++// The game's shadows are a disc or a rounded square cut out of a 32x32 texture, 30 texels wide. This is the same shape
++// without the texture, so its edge is as fine as the picture, or fades out.
++float shadowOpacity(uint shadow, float2 uv, float2 ddxUV, float2 ddyUV) {
++    const float HalfSize = 15.0f;
++    const float2 p = uv - 16.0f;
++    const bool soft = (shadow & SHADOW_SOFT) != 0;
++    float outside; // how far from the edge, in texels
++    if ((shadow & SHADOW_SHAPE_MASK) == SHADOW_ROUND) {
++        outside = length(p) - HalfSize;
++    }
++    else {
++        const float corner = soft ? 6.0f : 2.5f;
++        const float2 q = abs(p) - (HalfSize - corner);
++        outside = length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - corner;
++    }
++
++    if (soft) {
++        return 1.0f - smoothstep(-7.0f, 1.0f, outside);
++    }
++
++    // One pixel of the picture, in the direction the edge faces.
++    const float2 facing = p / max(length(p), 1e-3f);
++    const float pixel = length(float2(dot(ddxUV, facing), dot(ddyUV, facing)));
++    return saturate(0.5f - outside / max(pixel, 1e-4f));
++}
++
+ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float2 vertexUV, float4 vertexSmoothColor, float4 vertexFlatColor,
+     float4 vertexShadeNormal, uint2 vertexShadeLights, bool isFrontFace, out float4 resultColor, out float4 resultAlpha) 
+ {
+@@ -163,6 +189,11 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+         texVal1 = sampleTexture(otherMode, rp.flags, textureUV, ddxVertexUV, ddyVertexUV, rdpTile, gpuTile, oneCycleHardwareBug);
+     }
+     
++    const uint shadow = instanceRenderIndices[gConstants.renderIndex].shadow;
++    if (shadow != 0) {
++        texVal0 = float4(0.0f, 0.0f, 0.0f, shadowOpacity(shadow, vertexUV, ddxVertexUV, ddyVertexUV));
++    }
++
+     // Color combiner.
+     float4 shadeColor = vertexColor;
+     if (renderFlagSmoothShade(rp.flags) && (vertexShadeLights.y != 0)) {
+@@ -259,6 +290,17 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+         resultColor.a = resultCvg;
+     }
+     
++    // The images over the scene mark where they are for the screen filter, and the rest clears it.
++    const uint filterMask = instanceRenderIndices[gConstants.renderIndex].filterMask;
++    if (filterMask != FILTER_MASK_NONE) {
++        const float opacity = alphaBlend ? resultAlpha.a : 1.0f;
++        if ((filterMask == FILTER_MASK_OVERLAY) && (opacity <= 0.0f)) {
++            return false; // it's not seen, and would clear the mark of an image under it
++        }
++
++        resultColor.a = (filterMask == FILTER_MASK_OVERLAY) ? opacity : 0.0f;
++    }
++
+     // Add highlight color to the last step.
+     uint highlightColorUint = instanceRenderIndices[gConstants.renderIndex].highlightColor;
+     if (highlightColorUint > 0) {
+diff --git a/src/shaders/SmaaCS.hlsl b/src/shaders/SmaaCS.hlsl
+index 776510f..710ab47 100644
+--- a/src/shaders/SmaaCS.hlsl
++++ b/src/shaders/SmaaCS.hlsl
+@@ -54,6 +54,6 @@ void CSMain(uint2 coord : SV_DispatchThreadID) {
+ #else
+     float4 offset;
+     SMAANeighborhoodBlendingVS(uv, offset);
+-    gOutput[coord] = float4(SMAANeighborhoodBlendingPS(uv, offset, gInput, gInput2).rgb, 1.0f);
++    gOutput[coord] = float4(SMAANeighborhoodBlendingPS(uv, offset, gInput, gInput2).rgb, gInput.SampleLevel(PointSampler, uv, 0).a);
+ #endif
+ }
+diff --git a/src/shaders/VideoInterfacePS.hlsl b/src/shaders/VideoInterfacePS.hlsl
+index 65e23ee..f47666c 100644
+--- a/src/shaders/VideoInterfacePS.hlsl
++++ b/src/shaders/VideoInterfacePS.hlsl
+@@ -111,8 +111,9 @@ float3 ToSrgb(float3 c) { return pow(max(c, 0.0f), 1.0f / 2.2f); }
+ 
+ // How strongly a filter's lines may show: fades them out once a line is less
+ // than about two screen pixels tall, where they would only alias.
++static float gLineVisibility = 0.0f; // set in PSMain, since the filter can be on for only some of the pixels
+ float LineVisibility(float2 srcPos) {
+-    return saturate(2.0f - 2.0f * fwidth(srcPos.y) * 2.0f);
++    return gLineVisibility;
+ }
+ 
+ //
+@@ -244,11 +245,20 @@ float4 ApplyScreenFilter(float2 uv, float2 screenPos) {
+     return float4(color, 1.0f);
+ }
+ 
+-float4 PictureColor(float2 uv, float2 screenPos) {
+-    if (gConstants.screenFilter != 0) {
+-        return ApplyScreenFilter(uv, screenPos);
++// How much of the screen filter is wanted here.
++float FilterAmount(float2 uv) {
++    if (gConstants.screenFilter == 0) {
++        return 0.0f;
++    }
++
++    if (gConstants.filterMasked == 0) {
++        return 1.0f;
+     }
+ 
++    return any(uv < 0.0f) || any(uv > 1.0f) ? 0.0f : saturate(gInput.SampleLevel(gSampler, ToInputUv(uv), 0).a * 1.25f - 0.1f);
++}
++
++float4 UnfilteredColor(float2 uv) {
+ #ifdef PIXEL_ANTIALIASING
+     const float2 inputUv = PixelAntialiasing(uv);
+ #else
+@@ -275,6 +285,18 @@ float4 PictureColor(float2 uv, float2 screenPos) {
+     return color;
+ }
+ 
++float4 PictureColor(float2 uv, float2 screenPos) {
++    // The first two take the change from pixel to pixel, so they're outside of any branch.
++    gLineVisibility = saturate(2.0f - 4.0f * fwidth(uv.y * gConstants.sourceResolution.y));
++    const float4 plain = UnfilteredColor(uv);
++    const float amount = FilterAmount(uv);
++    if (amount <= 0.0f) {
++        return plain;
++    }
++
++    return lerp(plain, ApplyScreenFilter(uv, screenPos), amount);
++}
++
+ // Color looks (gConstants.colorLook, RT64::ColorLook).
+ struct ColorLook {
+     float saturation;
+diff --git a/src/shared/rt64_render_indices.h b/src/shared/rt64_render_indices.h
+index 2502db0..6f7159b 100644
+--- a/src/shared/rt64_render_indices.h
++++ b/src/shared/rt64_render_indices.h
+@@ -6,6 +6,17 @@
+ 
+ #include "shared/rt64_hlsl.h"
+ 
++// The screen filter only on the images over the scene (getScreenFilterOverlayOnly()): the target's alpha says where
++// they are, in place of the coverage.
++#define FILTER_MASK_NONE 0
++#define FILTER_MASK_SCENE 1
++#define FILTER_MASK_OVERLAY 2
++
++#define SHADOW_ROUND 1
++#define SHADOW_SQUARE 2
++#define SHADOW_SHAPE_MASK 3
++#define SHADOW_SOFT 4
++
+ #ifdef HLSL_CPU
+ namespace interop {
+ #endif
+@@ -16,6 +27,8 @@ namespace interop {
+         uint rdpTileCount;
+         uint highlightColor;
+         uint pixelLighting; // Whether its triangles are lit per pixel (getPixelLighting()).
++        uint filterMask; // What its alpha is for, FILTER_MASK_* above.
++        uint shadow; // SHADOW_*, 0 for anything but a shadow drawn better than the game's texture (getShadowQuality()).
+     };
+ #ifdef HLSL_CPU
+ };
+diff --git a/src/shared/rt64_video_interface.h b/src/shared/rt64_video_interface.h
+index 2d2739b..1a6cffe 100644
+--- a/src/shared/rt64_video_interface.h
++++ b/src/shared/rt64_video_interface.h
+@@ -25,6 +25,7 @@ namespace interop {
+         float saturation;
+         uint scaling; // UserConfiguration::Filtering
+         uint colorLook; // RT64::ColorLook
++        uint filterMasked; // Whether the screen filter is only where the picture's alpha says.
+     };
+ #ifdef HLSL_CPU
+ };

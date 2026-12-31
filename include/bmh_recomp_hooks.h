@@ -100,6 +100,8 @@ void bmh_coop_player2_draw(uint8_t* rdram, void* ctx, int pass);
 // Player 2's collisions and damage, after the stage's.
 void bmh_coop_bombs_begin(uint8_t* rdram, void* ctx);
 void bmh_coop_bombs_end(uint8_t* rdram, void* ctx);
+void bmh_shadow_begin(uint8_t* rdram, int32_t shape);
+void bmh_shadow_end(uint8_t* rdram);
 void bmh_coop_player2_shadow(uint8_t* rdram, void* ctx);
 void bmh_coop_player1_draw_begin(uint8_t* rdram, void* ctx);
 void bmh_coop_player1_draw_end(uint8_t* rdram, void* ctx);

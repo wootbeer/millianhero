@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Graphics tab: Screen Filter On, to have the CRT, scanlines, LCD or xBR look on Menus and HUD only, and the 3D
+  picture as it is.
+- Graphics tab: Shadows (Original, Smooth, Soft). Smooth has clean edges at any resolution, Soft fades out.
+- Graphics tab: Show Frame Times, with Show FPS: how long each picture takes, and how many were left out.
 - Graphics tab: Texture Enhancement (Off, Smooth, xBR), the game's own textures redrawn at four times their
   resolution, without a pack. Texture packs come first where they have one.
 - Graphics tab: Per-Pixel Lighting, for smoother light on round things such as Bomberman's head.
@@ -120,6 +124,8 @@
   tried on a device yet.
 
 ### Changed
+- Fewer in-between pictures are left out when the graphics card only just can't keep up: one that would be a little
+  late is now drawn, where it was skipped.
 - Less input lag, at every framerate and in every version: a picture is drawn as soon as the game has made it. It
   waited a sixtieth of a second for that, as on the N64.
 - **V-Sync** (Graphics): turned off, pictures don't wait for the screen's next refresh. Even less input lag, but the
@@ -132,6 +138,8 @@
 - A lighter final step for the picture while every filter and color setting is at its default.
 
 ### Fixed
+- A moving texture, such as a conveyor belt's, could have one of its pictures blank and flash each time it came
+  round. The renderer threw it away between two uses, while a frame that needed it was waiting to be drawn.
 - The icon of an item such as the vest was left of the middle in widescreen.
 - Options with many choices, like the player colors, were squeezed onto one line. They go on in the next.
 - The base's room in the scene after Area 1 was black at its open side in widescreen, and its desk was cut off at

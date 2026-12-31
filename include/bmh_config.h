@@ -105,6 +105,8 @@ namespace bmh::config {
     // Once, for settings saved before Original became the game's own 30 (src/main/frame_generation_config.cpp).
     void update_frame_rate_once(const std::filesystem::path& config_dir);
     uint32_t get_screen_filter();
+    bool get_screen_filter_overlay_only(); // on menus and the HUD, not the 3D scene
+    bool get_show_frame_times();
     uint32_t get_bloom();
     // Hands these tabs' picture options to RT64; once a frame.
     void apply_frame_options();

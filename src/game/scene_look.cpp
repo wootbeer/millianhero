@@ -3,6 +3,9 @@
 // Field of View: the angle the scene's camera takes in from top to bottom, in place of the game's 50 degrees, as
 // it hands it to guPerspective.
 //
+// Shadows: the game's are marked for RT64, which draws them as the setting says. The marks are the same whatever it
+// is, since they're in the game's memory, which has to be the same for both players online.
+//
 // Glow: explosions and pickups light up what's around them (RT64's scene effects). Which ones there are is read
 // from the game's objects after each frame it builds; nothing in its memory changes, so it's each player's own.
 #include <algorithm>
@@ -12,6 +15,7 @@
 #include <vector>
 
 #include "recomp.h"
+#include "rt64_extended_gbi.h"
 #include "rt64_screen_filter.h"
 
 #include "bmh_config.h"
@@ -34,6 +38,19 @@ namespace {
     // Whether the frame being built has the 3D scene: menus use the same objects for other things.
     bool scene_drawn = false;
     bool lights_set = false;
+    bool shadow_marked = false;
+
+    constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, every version
+
+    void mark_shadow(uint8_t* rdram, uint32_t mode) {
+        const gpr at = (gpr)(int32_t)kDisplayListHead;
+        const gpr head = (gpr)MEM_W(0, at);
+        MEM_W(0, head) = 0x00525464; // gEXEnable (src/game/hud.cpp)
+        MEM_W(4, head) = 0x10000064;
+        MEM_W(8, head) = 0x6400000F; // gEXForceTrueBilerp
+        MEM_W(12, head) = (int32_t)mode;
+        MEM_W(0, at) = (int32_t)((uint32_t)head + 16);
+    }
 
     float read_float(uint8_t* rdram, uint32_t address) {
         const uint32_t bits = (uint32_t)MEM_W(0, (gpr)(int32_t)address);
@@ -72,10 +89,25 @@ extern "C" int32_t bmh_field_of_view(int32_t bits) {
     return bits;
 }
 
+// Just before the display list of an object's shadow, by its shape (1 round, else square), and at the function's end.
+extern "C" void bmh_shadow_begin(uint8_t* rdram, int32_t shape) {
+    mark_shadow(rdram, shape == 1 ? G_EX_SHADOW_ROUND : G_EX_SHADOW_SQUARE);
+    shadow_marked = true;
+}
+
+extern "C" void bmh_shadow_end(uint8_t* rdram) {
+    if (shadow_marked) { // some objects have none
+        mark_shadow(rdram, 0);
+        shadow_marked = false;
+    }
+}
+
 void bmh::update_glow(uint8_t* rdram) {
     const uint32_t setting = bmh::config::get_glow();
     const bool scene = scene_drawn;
     scene_drawn = false;
+    // Without the 3D scene it's a menu, and the filter is for all of it.
+    RT64::setScreenFilterOverlayOnly(scene && bmh::config::get_screen_filter_overlay_only());
     if (setting == 0 || !scene) {
         if (lights_set) {
             RT64::setGlowLights({});

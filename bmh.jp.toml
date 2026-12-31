@@ -301,6 +301,17 @@ func = "jp_func_8006E8AC"
 before_vram = 0x8006E9B0
 text = "ctx->r24 &= ~4; // bmh: shadows in widescreen"
 
+# Each object's shadow is marked for RT64 with its shape, which the game has just read (src/game/scene_look.cpp).
+[[patches.hook]]
+func = "jp_func_8006E294"
+before_vram = 0x8006E818
+text = "bmh_shadow_begin(rdram, (int32_t)ctx->r10); // bmh: shadows"
+
+[[patches.hook]]
+func = "jp_func_8006E294"
+before_vram = 0x8006E89C
+text = "bmh_shadow_end(rdram); // bmh: shadows"
+
 # The sky in widescreen (src/game/sky.cpp): at the start of both draw functions.
 [[patches.hook]]
 func = "jp_func_8006C508"

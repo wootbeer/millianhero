@@ -34,6 +34,19 @@ namespace {
         {4, "xBR", "xBR"},
     };
 
+    const std::string screen_filter_area_id = "screen_filter_area";
+    const std::vector<recomp::config::ConfigOptionEnumOption> screen_filter_area_options = {
+        {0, "Everything", "Everything"},
+        {1, "MenusAndHud", "Menus and HUD"},
+    };
+
+    const std::string shadows_id = "shadows"; // RT64::ShadowQuality
+    const std::vector<recomp::config::ConfigOptionEnumOption> shadows_options = {
+        {0, "Original", "Original"},
+        {1, "Smooth", "Smooth"},
+        {2, "Soft", "Soft"},
+    };
+
     const std::string bloom_id = "bloom";
     const std::vector<recomp::config::ConfigOptionEnumOption> bloom_options = {
         {0, "Off", "Off"},
@@ -58,6 +71,7 @@ namespace {
     const std::string smooth_hud_id = "smooth_hud";
 
     const std::string show_fps_id = "show_fps";
+    const std::string show_frame_times_id = "show_frame_times";
 #if !defined(__ANDROID__)
     const std::string vsync_id = "vsync"; // Android always shows pictures at a refresh.
 #endif
@@ -162,6 +176,9 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         "Bilinear filtering for the health, score, gems and bombs on screen while playing, whatever 2D Art is set to.");
     graphics.add_bool_option(show_fps_id, "Show FPS",
         "Shows in the top left corner how many frames a second reach the screen, interpolated ones included.");
+    graphics.add_bool_option(show_frame_times_id, "Show Frame Times",
+        "With <b>Show FPS</b>: how long the processor and the graphics card take for each picture, and how many pictures "
+        "a second are left out because there was no time for them.");
 #if !defined(__ANDROID__)
     graphics.add_bool_option(vsync_id, "V-Sync",
         "Shows each picture at the screen's next refresh, whole. Turned off, pictures show at once: less input lag, "
@@ -202,6 +219,11 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         texture_enhancement_options, 0);
     graphics.add_bool_option(pixel_lighting_id, "Per-Pixel Lighting",
         "Lights every pixel instead of only the corners of each triangle, so round things look rounder.");
+    graphics.add_enum_option(shadows_id, "Shadows",
+        "The shadows under Bomberman, enemies and items.<br/><br/>"
+        "<b>Smooth</b>: the same shapes with clean edges at any resolution.<br/>"
+        "<b>Soft</b>: they fade out toward their edges.",
+        shadows_options, 0);
     graphics.add_enum_option(ambient_occlusion_id, "Ambient Occlusion",
         "Soft shadows in corners and where things meet the ground.", bloom_options, 0);
     graphics.add_enum_option(glow_id, "Glow",
@@ -217,6 +239,9 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     graphics.add_enum_option(screen_filter_id, "Screen Filter",
         "<b>CRT</b>, <b>Scanlines</b> and <b>LCD</b> look like old screens. <b>xBR</b> redraws the N64's pixels with "
         "smooth slopes, and is best with Resolution set to Original.", screen_filter_options, 0);
+    graphics.add_enum_option(screen_filter_area_id, "Screen Filter On",
+        "<b>Menus and HUD</b> leaves the 3D picture as it is while playing, and filters only the menus, the text and "
+        "what's on screen over the stage.", screen_filter_area_options, 0);
     graphics.add_enum_option(bloom_id, "Bloom", "", bloom_options, 0);
     graphics.add_enum_option(vignette_id, "Vignette", "Darkens the picture toward its corners.", bloom_options, 0);
     graphics.add_number_option(brightness_id, "Brightness", "How bright the picture is.", 50, 150, 1, 0, true, 100);
@@ -263,11 +288,11 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
 #if !defined(__ANDROID__)
         vsync_id,
 #endif
-        show_fps_id, field_of_view_id, terrain_distance_id, object_distance_id,
+        show_fps_id, show_frame_times_id, field_of_view_id, terrain_distance_id, object_distance_id,
         // How clean the picture is.
         options::msaa_option, edge_smoothing_id, texture_filtering_id, texture_enhancement_id, calm_textures_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
         // How it looks.
-        color_look_id, pixel_lighting_id, ambient_occlusion_id, glow_id, bloom_id, vignette_id, screen_filter_id, brightness_id, contrast_id, gamma_id, saturation_id,
+        color_look_id, pixel_lighting_id, shadows_id, ambient_occlusion_id, glow_id, bloom_id, vignette_id, screen_filter_id, screen_filter_area_id, brightness_id, contrast_id, gamma_id, saturation_id,
         // What draws it.
         options::api_option, options::hpfb_option, "gpu_driver",
         "frame_generation", "lsfg_multiplier", "lsfg_quality",
@@ -295,6 +320,14 @@ uint32_t bmh::config::get_screen_filter() {
         return 0;
     }
     return std::get<uint32_t>(recompui::config::get_graphics_config().get_option_value(screen_filter_id));
+}
+
+bool bmh::config::get_screen_filter_overlay_only() {
+    return graphics_options_added && enum_value(screen_filter_area_id) == 1;
+}
+
+bool bmh::config::get_show_frame_times() {
+    return graphics_options_added && std::get<bool>(recompui::config::get_graphics_config().get_option_value(show_frame_times_id));
 }
 
 bool bmh::config::get_show_fps() {
@@ -356,6 +389,7 @@ void bmh::config::apply_frame_options() {
     RT64::setPictureSettings(picture);
     static constexpr float occlusion[3] = { 0.0f, 2.4f, 4.8f };
     RT64::setAmbientOcclusion(occlusion[std::min(enum_value(ambient_occlusion_id), 2u)]);
+    RT64::setShadowQuality(static_cast<RT64::ShadowQuality>(std::min(enum_value(shadows_id), 2u)));
     RT64::setTextureEnhancement(static_cast<RT64::TextureEnhancement>(std::min(enum_value(texture_enhancement_id), 2u)));
     RT64::setPixelLighting(std::get<bool>(recompui::config::get_graphics_config().get_option_value(pixel_lighting_id)));
     RT64::setCalmTextures(std::get<bool>(recompui::config::get_graphics_config().get_option_value(calm_textures_id)));

@@ -2,6 +2,7 @@
 // them as it hands them over, so interpolated and generated frames count as well.
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 #include "recompinput/input_state.h"
@@ -57,6 +58,13 @@ void bmh::config::update_fps_counter() {
         const uint64_t count = RT64::getPresentCount();
         const double seconds = std::chrono::duration<double>(now - since).count();
         text = std::to_string((int)((double)(count - counted) / seconds + 0.5)) + " FPS";
+        const RT64::FrameTimes times = RT64::takeFrameTimes();
+        if (bmh::config::get_show_frame_times() && times.pictures > 0) {
+            char line[96];
+            std::snprintf(line, sizeof(line), "  CPU %.1f ms  GPU %.1f ms  Left out %d", times.processorMs / times.pictures,
+                times.graphicsMs / times.pictures, (int)(times.dropped / seconds + 0.5));
+            text += line;
+        }
         since = now;
         counted = count;
     }
