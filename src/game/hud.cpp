@@ -9,6 +9,8 @@
 // at their start while the HUD draws, each element gets RT64's
 // gEXSetRectAlign by its x: left of the middle anchored to the window's left
 // edge, the rest to the right edge, keeping their distance from that edge.
+// The icon of the item Bomberman wears or holds, at the top, stays in the middle,
+// and is moved the 4 pixels right that the game's own place is off it.
 // While anything is anchored, the scissor is widened to the whole window, or
 // RT64 would clip the anchored rectangles to the 4:3 area. How far out the
 // anchors go is the Graphics tab's HUD Ratio (RT64's extended aspect ratio):
@@ -63,6 +65,7 @@ namespace {
     constexpr uint32_t kDisplayListHead = 0x8016E0FC; // gMasterDisplayList, every version
 
     constexpr uint16_t kOriginLeft = 0x0;    // G_EX_ORIGIN_LEFT
+    constexpr uint16_t kOriginCenter = 0x200; // G_EX_ORIGIN_CENTER
     constexpr uint16_t kOriginRight = 0x400; // G_EX_ORIGIN_RIGHT
     constexpr uint16_t kOriginNone = 0x800;  // G_EX_ORIGIN_NONE
     // An origin is a place in the window in 1/1024 of its width. RT64 adds as much of the framebuffer's
@@ -70,6 +73,9 @@ namespace {
     constexpr int origin_shift(uint16_t origin) {
         return -(320 * 4 * origin) / 0x400;
     }
+
+    constexpr int kItemX = 0x90;     // the item's icon; nothing else is drawn there
+    constexpr int kItemMiddle = 148; // it's 24 wide
 
     constexpr int kScoreDigits = 5;
     constexpr int kScoreSteps = 15;
@@ -165,6 +171,11 @@ extern "C" void bmh_hud_element(uint8_t* rdram, void* ctx, int x) {
         score_digits--;
         return;
     }
+    if (x == kItemX) {
+        static_cast<recomp_context*>(ctx)->r5 = kItemMiddle;
+        emit(rdram, kOriginCenter);
+        return;
+    }
     emit(rdram, x < 160 ? kOriginLeft : kOriginRight);
 }
 
@@ -174,7 +185,7 @@ extern "C" void bmh_hud_number(uint8_t* rdram, void* ctx, int x) {
     if (in_hud && !drawing_player2 && at != nullptr) {
         const int moved = std::clamp((int)MEM_W(0, kseg0(at->score)), 0, kScoreSteps);
         if (moved > 0 && MEM_W(0x48, static_cast<recomp_context*>(ctx)->r29) == kScoreDigits) {
-            emit(rdram, (uint16_t)(kOriginRight - (kOriginRight / 2) * moved / kScoreSteps));
+            emit(rdram, (uint16_t)(kOriginRight - (kOriginRight - kOriginCenter) * moved / kScoreSteps));
             score_digits = kScoreDigits;
             return;
         }

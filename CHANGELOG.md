@@ -18,7 +18,7 @@
 - Graphics tab: Calmer Distant Textures, less shimmer in the distance.
 - Graphics tab: Color Look (Vivid, Warm, Cool, Cinematic, Muted), and an xBR screen filter.
 - A background for the launcher: a slowly drifting starfield with a planet and a moon.
-- The launcher has one Start Game and one Netplay for all versions: with more than one ROM loaded, flags above them
+- The launcher has one Start Game and one Netplay for all versions: with more than one ROM loaded, flags under them
   pick the version, and the last pick is remembered. Its title is Millian Hero.
 - Graphics tab: Object Draw Distance (Original, Far, Farthest), for items, enemies, trees and other objects to
   appear from further away. The far ones stand still until the game would have made them, so it plays the same.
@@ -120,6 +120,7 @@
   tried on a device yet.
 
 ### Fixed
+- The icon of an item such as the vest was left of the middle in widescreen.
 - Options with many choices, like the player colors, were squeezed onto one line. They go on in the next.
 - The base's room in the scene after Area 1 was black at its open side in widescreen, and its desk was cut off at
   the picture's bottom edge.
