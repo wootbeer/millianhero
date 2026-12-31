@@ -11,7 +11,10 @@
 // what is a code section of the running version, so those calls change nothing.
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
+#include <cstdlib>
 #include <utility>
+#include <atomic>
 
 #include "recomp.h"
 
@@ -28,6 +31,10 @@
 #if defined(__ANDROID__)
 #include "bmh_android.h"
 #endif
+
+// Recomp: lib/rt64/src/hle/rt64_present.h, src/main/main.cpp: for bmh_present.log.
+namespace RT64 { extern std::atomic<int64_t> GameInputTime; }
+namespace bmh { extern std::atomic<int64_t> input_read_time; }
 
 extern "C" void load_overlays(uint32_t rom, int32_t ram_addr, uint32_t size);
 extern "C" void unload_overlays(int32_t ram_addr, uint32_t size);
@@ -102,10 +109,35 @@ extern "C" void bmh_retrace(uint8_t* rdram) {
 // The picture is drawn: whether to send it. One held up by a slow renderer goes at the next retrace.
 extern "C" int bmh_send_picture(void) {
     sent = updated;
+    if (sent) {
+        RT64::GameInputTime = bmh::input_read_time.load();
+    }
     updated = false;
     pictures++;
     sent_pictures += sent ? 1 : 0;
     return sent ? 1 : 0;
+}
+
+// The game's scheduler thread, for its picture to be started right away (bmh.*.toml, "Input lag").
+namespace {
+    constexpr int32_t scheduler_retrace = 0x29A;     // its messages: 0x29A to 0x29D
+    constexpr int32_t scheduler_new_picture = 0x29E; // ours
+    bool starting_picture = false;                   // only the scheduler's thread changes or reads it
+}
+
+// `task_queue` is at 0x78 in the scheduler's struct, and the queue of its messages at 0x40. With no room there
+// the picture is started at the next retrace, as it was.
+extern "C" void bmh_picture_queued(uint8_t* rdram, int32_t task_queue) {
+    osSendMesg(PASS_RDRAM task_queue - 0x78 + 0x40, (OSMesg)scheduler_new_picture, OS_MESG_NOBLOCK);
+}
+
+extern "C" int32_t bmh_scheduler_message(int32_t message) {
+    starting_picture = message == scheduler_new_picture;
+    return starting_picture ? scheduler_retrace : message;
+}
+
+extern "C" int bmh_starting_picture(void) {
+    return starting_picture ? 1 : 0;
 }
 
 // Pictures drawn so far, sent or not.

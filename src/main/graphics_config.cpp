@@ -58,6 +58,9 @@ namespace {
     const std::string smooth_hud_id = "smooth_hud";
 
     const std::string show_fps_id = "show_fps";
+#if !defined(__ANDROID__)
+    const std::string vsync_id = "vsync"; // Android always shows pictures at a refresh.
+#endif
 
     const std::string object_distance_id = "object_distance";
     const std::string terrain_distance_id = "terrain_distance";
@@ -159,6 +162,11 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
         "Bilinear filtering for the health, score, gems and bombs on screen while playing, whatever 2D Art is set to.");
     graphics.add_bool_option(show_fps_id, "Show FPS",
         "Shows in the top left corner how many frames a second reach the screen, interpolated ones included.");
+#if !defined(__ANDROID__)
+    graphics.add_bool_option(vsync_id, "V-Sync",
+        "Shows each picture at the screen's next refresh, whole. Turned off, pictures show at once: less input lag, "
+        "but a line can run across the picture as it moves. On a G-Sync or FreeSync screen that's often not seen.", true);
+#endif
     graphics.add_enum_option(terrain_distance_id, "Terrain Draw Distance",
         "How far a stage's terrain can be seen. Most stages show all of theirs already. Some end it early, in fog, "
         "which moves back with it.<br/><br/>"
@@ -251,7 +259,11 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
     recompui::config::set_option_order(recompui::config::graphics::id, {
         // The window and what's in it.
         options::wm_option, options::res_option, auto_resolution_id, options::ds_option, options::ar_option, options::hr_option,
-        options::rr_option, options::rr_manual_value, show_fps_id, field_of_view_id, terrain_distance_id, object_distance_id,
+        options::rr_option, options::rr_manual_value,
+#if !defined(__ANDROID__)
+        vsync_id,
+#endif
+        show_fps_id, field_of_view_id, terrain_distance_id, object_distance_id,
         // How clean the picture is.
         options::msaa_option, edge_smoothing_id, texture_filtering_id, texture_enhancement_id, calm_textures_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
         // How it looks.
@@ -348,6 +360,9 @@ void bmh::config::apply_frame_options() {
     RT64::setPixelLighting(std::get<bool>(recompui::config::get_graphics_config().get_option_value(pixel_lighting_id)));
     RT64::setCalmTextures(std::get<bool>(recompui::config::get_graphics_config().get_option_value(calm_textures_id)));
     RT64::setAutomaticResolution(std::get<bool>(recompui::config::get_graphics_config().get_option_value(auto_resolution_id)));
+#if !defined(__ANDROID__)
+    RT64::setVsync(std::get<bool>(recompui::config::get_graphics_config().get_option_value(vsync_id)));
+#endif
     RT64::setSmoothTextures(enum_value(texture_filtering_id) == 1);
     RT64::setSmoothRects(std::get<bool>(recompui::config::get_graphics_config().get_option_value(smooth_hud_id)),
         std::get<bool>(recompui::config::get_graphics_config().get_option_value(smooth_menus_id)));

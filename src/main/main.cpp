@@ -630,7 +630,12 @@ static bool get_netplay_input(int player_index, uint16_t* buttons_out, float* x_
     return read.response != 0;
 }
 
+namespace bmh { std::atomic<int64_t> input_read_time{ 0 }; }
+
 static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out, float* y_out) {
+    if (player_index == 0) {
+        bmh::input_read_time = std::chrono::steady_clock::now().time_since_epoch().count();
+    }
     if (bmh::netplay::active()) {
         return get_netplay_input(player_index, buttons_out, x_out, y_out);
     }

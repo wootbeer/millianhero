@@ -16,6 +16,10 @@ extern "C" {
 void bmh_frame_built(uint8_t* rdram);
 void bmh_retrace(uint8_t* rdram);
 int bmh_send_picture(void);
+// A picture is queued with the game's scheduler, which starts it now rather than at the next retrace.
+void bmh_picture_queued(uint8_t* rdram, int32_t task_queue);
+int32_t bmh_scheduler_message(int32_t message);
+int bmh_starting_picture(void);
 int bmh_picture_sent(void);
 int bmh_picture_number(void);
 int bmh_next_sent_picture(void);

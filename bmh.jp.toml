@@ -82,6 +82,31 @@ func = "jp_func_8001D614"
 before_vram = 0x8001D618
 text = "bmh_frame_built(rdram); // bmh: count frames"
 
+# --- Input lag -----------------------------------------------------------------
+# The game's scheduler thread (jp_func_80001E74) starts new tasks only at a retrace, so a picture, drawn in the
+# millisecond after one, waited there for the next: 16 ms (20 in Europe) between the controller and the screen.
+# Once a picture is queued (jp_func_8001D614) the scheduler gets a message of ours, taken as a retrace that only
+# starts tasks: not counted, and no other thread is told of it. src/game/overlay_loader.cpp.
+[[patches.hook]]
+func = "jp_func_8001D614"
+before_vram = 0x8001D7CC
+text = "bmh_picture_queued(rdram, MEM_W(0, (gpr)(int32_t)0x8004D870u)); // bmh: wake the scheduler"
+
+[[patches.hook]]
+func = "jp_func_80001E74"
+before_vram = 0x80001EA8
+text = "ctx->r16 = bmh_scheduler_message((int32_t)ctx->r16); // bmh: a picture to start"
+
+[[patches.hook]]
+func = "jp_func_80001FA0"
+before_vram = 0x80001FC8
+text = "ctx->r24 = ADD32(ctx->r24, bmh_starting_picture() ? -1 : 0); // bmh: no retrace to count"
+
+[[patches.hook]]
+func = "jp_func_80001FA0"
+before_vram = 0x800020C4
+text = "if (bmh_starting_picture()) { ctx->r9 = 0; } // bmh: nor to tell the threads of"
+
 [[patches.hook]]
 func = "jp_func_80000670"
 before_vram = 0x800007A0

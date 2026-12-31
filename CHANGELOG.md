@@ -120,6 +120,10 @@
   tried on a device yet.
 
 ### Changed
+- Less input lag, at every framerate and in every version: a picture is drawn as soon as the game has made it. It
+  waited a sixtieth of a second for that, as on the N64.
+- **V-Sync** (Graphics): turned off, pictures don't wait for the screen's next refresh. Even less input lag, but the
+  picture can tear.
 - Faster: each frame of the game's was drawn a second time at the N64's resolution and copied back for the game to
   read, which this game never does. That's gone.
 - The renderer sleeps while it waits for the graphics card, where it kept a whole CPU core busy.

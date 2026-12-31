@@ -1,0 +1,134 @@
+diff --git a/src/hle/rt64_present.h b/src/hle/rt64_present.h
+index e1889e5..c6c5dc9 100644
+--- a/src/hle/rt64_present.h
++++ b/src/hle/rt64_present.h
+@@ -4,6 +4,8 @@
+ 
+ #pragma once
+ 
++#include <atomic>
++
+ #include "gui/rt64_debugger_inspector.h"
+ 
+ #include "rt64_framebuffer_manager.h"
+@@ -23,5 +25,9 @@ namespace RT64 {
+         bool paused = false;
+         uint64_t presentId = 0;
+         uint64_t workloadId = 0;
++        int64_t inputTime = 0; // Recomp: GameInputTime as it was submitted.
+     };
++
++    // Recomp: when the game read the controller for the picture it sends next (steady_clock, in nanoseconds; 0: unknown).
++    extern std::atomic<int64_t> GameInputTime;
+ };
+\ No newline at end of file
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index 9080110..191ffb2 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -19,6 +19,7 @@
+ namespace RT64 {
+     // Startup progress (the Android loading screen): the game's frames shown so far.
+     std::atomic<uint64_t> GameFramesPresented{ 0 };
++    std::atomic<int64_t> GameInputTime{ 0 };
+ 
+     // PresentQueue
+ 
+@@ -431,14 +432,16 @@ namespace RT64 {
+                 presentProfiler.logAndRestart();
+ 
+                 // Recomp: with BMH_PACING_LOG=1, when each frame is handed to the swap chain and
+-                // when that call returns (bmh_present.log), to see whether frames reach the display evenly.
++                // when that call returns (bmh_present.log), to see whether frames reach the display evenly, and how
++                // long after the game read the controller for it (lag).
+                 static FILE *presentLog = getenv("BMH_PACING_LOG") ? fopen("bmh_present.log", "w") : nullptr;
+                 if (presentLog != nullptr) {
+                     static const Timestamp presentStart = presentTimestamp;
+                     const Timestamp now = Timer::current();
+                     const double issued = std::chrono::duration<double, std::milli>(presentTimestamp - presentStart).count();
+                     const double returned = std::chrono::duration<double, std::milli>(now - presentStart).count();
+-                    fprintf(presentLog, "%.3f %.3f frame %u of %u wait %d\n", issued, returned, i, framesToPresent, int(presentWaitEnabled));
++                    const double lag = double(std::chrono::steady_clock::now().time_since_epoch().count() - present.inputTime) / 1e6; // steady_clock counts nanoseconds everywhere
++                    fprintf(presentLog, "%.3f %.3f frame %u of %u wait %d lag %.1f\n", issued, returned, i, framesToPresent, int(presentWaitEnabled), (present.inputTime != 0) ? lag : 0.0);
+                     fflush(presentLog);
+                 }
+             }
+@@ -523,7 +526,7 @@ namespace RT64 {
+         const uint32_t frameCount = generatedFrames + 1;
+         const uint32_t refreshRate = ext.sharedResources->swapChainRate;
+         uint32_t refreshes = 0;
+-        if (presentWaitEnabled && (refreshRate > 0) && (refreshRate < 1000) && (spacing.count() > 0)) {
++        if (presentWaitEnabled && ext.swapChain->isVsyncEnabled() && (refreshRate > 0) && (refreshRate < 1000) && (spacing.count() > 0)) {
+             refreshes = uint32_t(std::lround(double(spacing.count()) * frameCount * refreshRate / 1e9));
+             if (refreshes < frameCount) {
+                 refreshes = 0;
+@@ -653,6 +656,7 @@ namespace RT64 {
+ 
+         int processCursor = -1;
+         bool skipPresent = false;
++        bool vsyncApplied = true;
+         uint32_t displayTimingRate = UINT32_MAX;
+         const bool displayTiming = ext.device->getCapabilities().displayTiming;
+         bool swapChainValid = !ext.swapChain->needsResize();
+@@ -672,6 +676,12 @@ namespace RT64 {
+ 
+             if (processCursor >= 0) {
+                 std::unique_lock<std::mutex> threadLock(threadMutex);
++                // Recomp: the V-Sync setting. Vulkan makes a new swap chain for it, in the resize below.
++                if (const bool vsync = getVsync(); vsync != vsyncApplied) {
++                    ext.swapChain->setVsyncEnabled(vsync);
++                    vsyncApplied = vsync;
++                }
++
+                 const bool needsResize = ext.swapChain->needsResize() || !swapChainValid;
+                 if (needsResize) {
+                     ext.presentGraphicsWorker->commandList->begin();
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index 1efc6c4..9b99b99 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -2708,6 +2708,7 @@ namespace RT64 {
+     void State::advancePresent(Present &present, bool paused) {
+         present.presentId = ++presentId;
+         present.workloadId = workloadId;
++        present.inputTime = GameInputTime.load();
+         present.paused = paused;
+         present.debuggerFramebuffer.address = debuggerInspector.renderer.framebufferAddress;
+         present.debuggerFramebuffer.view = (debuggerInspector.renderer.framebufferIndex >= 0);
+diff --git a/src/render/rt64_screen_filter.h b/src/render/rt64_screen_filter.h
+index fd3cd54..c2ae1d3 100644
+--- a/src/render/rt64_screen_filter.h
++++ b/src/render/rt64_screen_filter.h
+@@ -103,6 +103,11 @@ namespace RT64 {
+     void setCalmTextures(bool calm);
+     bool getCalmTextures();
+ 
++    // Whether pictures wait for the display's next refresh. Without it they show at once, and can tear. Where a
++    // driver can't do that nothing changes. Safe to set from any thread.
++    void setVsync(bool enabled);
++    bool getVsync();
++
+     // Whether each pixel is lit, instead of the corners of triangles only
+     // (shaders/PixelLighting.hlsli). Safe to set from any thread.
+     void setPixelLighting(bool enabled);
+diff --git a/src/render/rt64_vi_renderer.cpp b/src/render/rt64_vi_renderer.cpp
+index b4579ff..8f8a79c 100644
+--- a/src/render/rt64_vi_renderer.cpp
++++ b/src/render/rt64_vi_renderer.cpp
+@@ -137,6 +137,16 @@ namespace RT64 {
+         return calmTextures.load(std::memory_order_relaxed);
+     }
+ 
++    static std::atomic<bool> vsync = true;
++
++    void setVsync(bool enabled) {
++        vsync.store(enabled, std::memory_order_relaxed);
++    }
++
++    bool getVsync() {
++        return vsync.load(std::memory_order_relaxed);
++    }
++
+     void setAutomaticResolution(bool automatic) {
+         automaticResolution.store(automatic, std::memory_order_relaxed);
+     }
