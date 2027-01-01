@@ -28,6 +28,7 @@
 #include "librecomp/overlays.hpp"
 
 #include "bmh_config.h"
+#include "bmh_context.h"
 #include "bmh_debug_log.h"
 #include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
@@ -190,14 +191,14 @@ extern "C" void bmh_objects_far(uint8_t* rdram, void* context) {
                 const Sound sound = sounds[i];
                 sounds.erase(sounds.begin() + i);
                 if (wakes) {
-                    recomp_context ctx = *static_cast<recomp_context*>(context);
-                    ctx.r29 = ADD32(ctx.r29, -0x20);
-                    ctx.r4 = sound.arguments[0];
-                    ctx.r5 = sound.arguments[1];
-                    ctx.r6 = sound.arguments[2];
-                    ctx.r7 = sound.arguments[3];
+                    bmh::CallContext ctx(*static_cast<const recomp_context*>(context));
+                    ctx->r29 = ADD32(ctx->r29, -0x20);
+                    ctx->r4 = sound.arguments[0];
+                    ctx->r5 = sound.arguments[1];
+                    ctx->r6 = sound.arguments[2];
+                    ctx->r7 = sound.arguments[3];
                     for (int j = 4; j < 7; j++) {
-                        MEM_W(j * 4, ctx.r29) = sound.arguments[j];
+                        MEM_W(j * 4, ctx->r29) = sound.arguments[j];
                     }
                     LOOKUP_FUNC((int32_t)at->play_sound)(rdram, &ctx);
                 }
@@ -319,7 +320,7 @@ extern "C" void bmh_objects_far(uint8_t* rdram, void* context) {
                 MEM_H(kObjectState, object(slot)) = 1;
             }
         }
-        recomp_context ctx = *static_cast<recomp_context*>(context);
+        bmh::CallContext ctx(*static_cast<const recomp_context*>(context));
         static const bool check = log && std::atoi(std::getenv("BMH_DEBUG_OBJECTS")) == 2;
         static std::vector<uint8_t> before;
         if (check) {
@@ -336,7 +337,7 @@ extern "C" void bmh_objects_far(uint8_t* rdram, void* context) {
             for (int slot = kFirstAsleep; slot < kEnd; slot++) {
                 if (!used[slot] && MEM_H(kObjectState, object(slot)) != 0) {
                     MEM_W(0, kseg0(at->current)) = slot;
-                    ctx = *static_cast<recomp_context*>(context);
+                    ctx.set(*static_cast<const recomp_context*>(context));
                     LOOKUP_FUNC(MEM_W(24, kseg0(at->kinds + (uint32_t)MEM_H(kObjectKind, object(slot)) * 96)))(rdram, &ctx);
                 }
             }

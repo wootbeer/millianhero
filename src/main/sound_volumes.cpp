@@ -16,6 +16,7 @@
 // Netplay: the volumes live in the audio heap, which the sync check leaves
 // out (src/game/sync_test.cpp), so two players can set them differently.
 #include "bmh_config.h"
+#include "bmh_context.h"
 #include "bmh_debug_log.h"
 #include "bmh_recomp_hooks.h"
 #include "bmh_versions.h"
@@ -151,9 +152,9 @@ void bmh::config::update_sound_volumes(uint8_t* rdram, recomp_context* ctx) {
         return;
     }
     // A copy: the frame hook's registers are the game's.
-    recomp_context call = *ctx;
-    call.r4 = (gpr)(int32_t)music_player;
-    call.r5 = (gpr)music_volume;
+    bmh::CallContext call(*ctx);
+    call->r4 = (gpr)(int32_t)music_player;
+    call->r5 = (gpr)music_volume;
     reapplying = true;
     switch (bmh::running_version()) {
         case bmh::Version::US: us_alSeqpSetVol(rdram, &call); break;

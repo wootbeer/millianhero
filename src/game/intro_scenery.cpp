@@ -11,17 +11,23 @@
 // - Bomber Base's hub, in the scene after Area 1: it has no front, so its side
 //   walls and floor go on there. Its desk was cut off at the picture's bottom
 //   edge, too near the camera, where a TV didn't show it: it no longer is.
+// - The canyon of Area 2's boss, where Pibot is met: its cliffs go on up, and
+//   another one stands past the far end of the rocks behind Bomberman.
+// - The elevator: its walls go on past its open front, in front of the black
+//   mask around that. Where its windows end, a solid wall goes on.
+// - The shaft Nitros waits in near the end: its left wall goes on.
 //
 // No hook of its own: bmh_frame_built (overlay_loader.cpp) calls it with each
 // frame's finished display list, and the calls of these models' lists are
 // pointed at lists made here once, which call the model's and then draw the
 // rest. The models are known by their lists' contents, the same in every
-// version. It's the same at any window size.
+// version for most. It's the same at any window size.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <vector>
 
@@ -37,7 +43,7 @@ namespace {
     constexpr uint32_t kMemory = 0x80C00000;
     constexpr uint32_t kMemoryEnd = 0x80D00000;
 
-    enum class Fix { SeaSides, WiderDome, MirroredDome, RoomEnd, HubFront, HubDesk };
+    enum class Fix { SeaSides, WiderDome, MirroredDome, RoomEnd, HubFront, HubDesk, Cliffs, LastCliffs, Elevator, Shaft };
     struct Model {
         uint32_t commands; // in its list, the end included
         uint64_t hash;     // FNV-1a over their words, addresses counted from the list
@@ -54,6 +60,37 @@ namespace {
         { 179, 0xFF65C03DE402D77Eull, Fix::HubFront },
         { 59, 0x4D44D90EC7E53E65ull, Fix::HubFront },
         { 403, 0x22160D9F8D4EC1E3ull, Fix::HubDesk },
+        // The canyon's upper blocks, from one end to the other.
+        { 88, 0x5147DFE2010CA682ull, Fix::Cliffs },
+        { 70, 0xFE98C0B95E6FE135ull, Fix::Cliffs },
+        { 40, 0x5C0306377B5A2531ull, Fix::Cliffs },
+        { 89, 0xEC2D28F55DCDEA3Cull, Fix::Cliffs },
+        { 56, 0x782B6A699CB7017Aull, Fix::Cliffs },
+        { 111, 0x9CFC6CB0A3059D63ull, Fix::Cliffs },
+        { 94, 0x3A17A7973E2886B1ull, Fix::Cliffs },
+        { 114, 0x16EA2DDEFBDC1D1Full, Fix::Cliffs },
+        { 104, 0xF68CDF6CA529213Aull, Fix::Cliffs },
+        { 127, 0xD54BEB681C5A3C36ull, Fix::Cliffs },
+        { 67, 0xA18B4297C678823Full, Fix::Cliffs },
+        { 89, 0x97AAA5EEACD87D83ull, Fix::Cliffs },
+        { 57, 0xE3CC1F6586254659ull, Fix::LastCliffs },
+        // And Japan's, whose lists are others.
+        { 88, 0x63E7173ECBAE2482ull, Fix::Cliffs },
+        { 70, 0x9F07139FF6AAFAF5ull, Fix::Cliffs },
+        { 40, 0x0863A1D42CAA93F1ull, Fix::Cliffs },
+        { 89, 0xCC28752191AD723Cull, Fix::Cliffs },
+        { 56, 0x2D61698BBE21887Aull, Fix::Cliffs },
+        { 111, 0x873FC74EA076472Bull, Fix::Cliffs },
+        { 94, 0x6B42FA9CCFD700B9ull, Fix::Cliffs },
+        { 114, 0xEB3DA3846FE99907ull, Fix::Cliffs },
+        { 104, 0xDDC06C21FB404B2Aull, Fix::Cliffs },
+        { 127, 0x11F55D691F3F3436ull, Fix::Cliffs },
+        { 67, 0x933C9064C8659077ull, Fix::Cliffs },
+        { 57, 0x79264817ECB3AF19ull, Fix::LastCliffs },
+        { 68, 0x8AD491998A6CB7DBull, Fix::Cliffs },
+        { 132, 0x78486F1C95540220ull, Fix::Elevator },
+        { 233, 0xBB70E8700E151058ull, Fix::Shaft },
+        { 289, 0x0D0372F3D138B817ull, Fix::Shaft }, // Japan's
     };
 
     constexpr float kWider = 3.0f;       // the dome behind the sea's: enough for 32:9
@@ -64,6 +101,18 @@ namespace {
     constexpr int kRoomLonger = 1500;
     constexpr int kHubWall = 780;        // the hub's side walls, open at z = 0
     constexpr int kHubLonger = 3000;
+    constexpr int kElevatorWall = 200;   // its side walls, open at z = 0
+    constexpr int kElevatorWindow = 150; // where its windows are, and how far down they go
+    constexpr int kElevatorSill = 60;
+    constexpr int kElevatorLonger = 400;
+    constexpr int kShaftWall = -720;     // its left wall, which ends at z = 120
+    constexpr int kShaftEnd = 120;
+    constexpr int kShaftLonger = 2000;
+    constexpr int kCliffTop = 2160;      // the canyon's cliffs end from here on up
+    constexpr int kCliffHigher = 4300;   // and now here
+    constexpr float kCliffTexels = 32.0f / 15.0f; // their texture coordinates to a unit
+    // The cliff past their end, from behind the last rocks round to the side (x, z): enough for 32:9.
+    constexpr int kCliffPast[][2] = { { 16600, 0 }, { 16300, 2400 }, { 14800, 4600 }, { 12000, 5600 }, { 9000, 5800 } };
 
     struct Vertex {
         int x, y, z, s, t;
@@ -200,6 +249,27 @@ namespace {
         }
     }
 
+    // The wall from a window's end on, from the corner above that, in the texture of the wall there.
+    void window_end(Writer& out, const Vertex& corner, int longer, float s, float t) {
+        Vertex top = corner;
+        top.normal = corner.x < 0 ? 0x7F0000FF : 0x810000FF; // into the elevator
+        Vertex bottom = top;
+        bottom.y = kElevatorSill;
+        bottom.s += (top.y - bottom.y) * 8; // about that wall's own scale
+        Vertex far_top = top, far_bottom = bottom;
+        for (Vertex* v : { &far_top, &far_bottom }) {
+            v->s += (int)std::lround(s);
+            v->t += (int)std::lround(t);
+            v->z += longer;
+        }
+        if (corner.x < 0) {
+            out.polygon({ bottom, top, far_top, far_bottom });
+        }
+        else {
+            out.polygon({ top, bottom, far_bottom, far_top });
+        }
+    }
+
     // What to add at triangle `t`'s side from a to b, which no other triangle has.
     void draw_out(Writer& out, Fix fix, const Vertex& a, const Vertex& b, const Vertex& c) {
         Vertex far_a = a, far_b = b;
@@ -225,6 +295,36 @@ namespace {
                 v->z += kHubLonger;
             }
         }
+        else if (fix == Fix::Elevator || fix == Fix::Shaft) {
+            const bool elevator = fix == Fix::Elevator;
+            const int end = elevator ? 0 : kShaftEnd;
+            if (a.z != end || b.z != end ||
+                (elevator ? std::abs(a.x) > kElevatorWall || std::abs(b.x) > kElevatorWall : a.x != kShaftWall || b.x != kShaftWall)) {
+                return;
+            }
+            const int longer = elevator ? kElevatorLonger : kShaftLonger;
+            float s, t;
+            room_texture(a, b, c, (float)longer, s, t);
+            for (Vertex* v : { &far_a, &far_b }) {
+                v->s += (int)std::lround(s);
+                v->t += (int)std::lround(t);
+                v->z += longer;
+            }
+            for (const Vertex* v : { &a, &b }) {
+                if (elevator && std::abs(v->x) == kElevatorWindow && v->y > kElevatorSill) {
+                    window_end(out, *v, longer, s, t);
+                }
+            }
+        }
+        else if (fix == Fix::Cliffs || fix == Fix::LastCliffs) {
+            if (a.y < kCliffTop || b.y < kCliffTop) {
+                return;
+            }
+            for (Vertex* v : { &far_a, &far_b }) {
+                v->t += (int)std::lround((float)(kCliffHigher - v->y) * kCliffTexels);
+                v->y = kCliffHigher;
+            }
+        }
         else {
             const bool plain = a.s == b.s && a.s == c.s && a.t == b.t && a.t == c.t; // the posts' ends
             if (a.z < kRoomOpen || b.z < kRoomOpen || plain) {
@@ -241,18 +341,36 @@ namespace {
         out.polygon({ b, a, far_a, far_b });
     }
 
+    void cliff_past(Writer& out) {
+        // As the rocks beside it are lit: facing the canyon.
+        constexpr uint32_t kNormal = 0xB4265EFF;
+        float along = 0.0f;
+        for (size_t i = 0; i + 1 < std::size(kCliffPast); i++) {
+            const int* from = kCliffPast[i];
+            const int* to = kCliffPast[i + 1];
+            const float end = along + std::hypot((float)(to[0] - from[0]), (float)(to[1] - from[1]));
+            auto corner = [](const int* at, int y, float s) {
+                return Vertex{ at[0], y, at[1], (int)std::lround(s * kCliffTexels), (int)std::lround((float)y * kCliffTexels), kNormal };
+            };
+            out.polygon({ corner(from, 0, along), corner(to, 0, end), corner(to, kCliffHigher, end), corner(from, kCliffHigher, along) });
+            along = end;
+        }
+    }
+
     uint32_t make(uint8_t* rdram, uint32_t list, uint32_t list_command, const Model& model, const uint32_t (&segments)[16]) {
         const std::vector<Triangle> all = triangles(rdram, list, model.commands, segments);
         if (all.empty()) {
             return 0;
         }
-        // The hub's outside, to the left and right of its open front.
-        auto facing_out = [](const Triangle& t) {
-            return t.v[0].z == 0 && t.v[1].z == 0 && t.v[2].z == 0;
+        // What's outside, to the left and right of the hub's or elevator's open front, or beside the shaft's wall.
+        const bool has_outside = model.fix == Fix::HubFront || model.fix == Fix::Elevator || model.fix == Fix::Shaft;
+        auto facing_out = [&](const Triangle& t) {
+            const int z = model.fix == Fix::Shaft ? kShaftEnd : 0;
+            return has_outside && t.v[0].z == z && t.v[1].z == z && t.v[2].z == z;
         };
         auto shared = [&](const Triangle& of, const Vertex& a, const Vertex& b) {
             for (const Triangle& t : all) {
-                if (model.fix == Fix::HubFront && facing_out(t)) {
+                if (facing_out(t)) {
                     continue;
                 }
                 for (int k = 0; k < 3 && &t != &of; k++) {
@@ -275,11 +393,18 @@ namespace {
             return out.finish();
         }
         out.cmd(0x06000000, list_command); // the model as it is
+        const bool beside_camera = model.fix == Fix::Elevator; // its walls go on past the camera
+        if (beside_camera) {
+            out.cmd(0x6400002F, 0); // gEXSetNearClipping: off
+        }
         // Then its list again for the textures, with the new triangles in place of its own.
         size_t next = 0;
         for (uint32_t i = 0; i < model.commands; i++) {
             const uint32_t w0 = word(rdram, list + i * 8);
             const uint32_t op = w0 >> 24;
+            if (op == 0xB8 && beside_camera) {
+                out.cmd(0x6400002F, 1);
+            }
             if (op != 0x04 && op != 0xB1 && op != 0xBF) {
                 out.cmd(w0, word(rdram, list + i * 8 + 4));
             }
@@ -301,7 +426,7 @@ namespace {
                     }
                     out.polygon(corners);
                 }
-                else if (model.fix != Fix::HubFront || !facing_out(t)) {
+                else if (!facing_out(t)) {
                     for (int k = 0; k < 3; k++) {
                         const Vertex& a = t.v[k];
                         const Vertex& b = t.v[(k + 1) % 3];
@@ -309,6 +434,9 @@ namespace {
                             draw_out(out, model.fix, a, b, t.v[(k + 2) % 3]);
                         }
                     }
+                }
+                if (model.fix == Fix::LastCliffs && next + 1 == all.size()) {
+                    cliff_past(out); // with the last triangle's texture, the cliffs'
                 }
             }
         }

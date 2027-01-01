@@ -141,6 +141,10 @@
 - A lighter final step for the picture while every filter and color setting is at its default.
 
 ### Fixed
+- Stray lines and bands of color flashed across the picture in stages such as Clown Valley, with Object Draw Distance
+  at Far or Farthest. An enemy made from further away could get a speed that isn't a number.
+- Black at the picture's edges in widescreen in more story scenes: where Pibot is met after Area 2's boss, in the
+  elevator, and in the shaft where Nitros waits.
 - A moving texture, such as a conveyor belt's, could have one of its pictures blank and flash each time it came
   round. The renderer threw it away between two uses, while a frame that needed it was waiting to be drawn.
 - The icon of an item such as the vest was left of the middle in widescreen.
