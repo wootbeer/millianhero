@@ -141,6 +141,8 @@
 - A lighter final step for the picture while every filter and color setting is at its default.
 
 ### Fixed
+- Big dark strips no longer spin across the picture in the underwater stages with a player color other than white.
+  Gloves and boots now get the player's color with every vehicle too, and the vehicles keep their own.
 - Stray lines and bands of color flashed across the picture in stages such as Clown Valley, with Object Draw Distance
   at Far or Farthest. An enemy made from further away could get a speed that isn't a number.
 - Black at the picture's edges in widescreen in more story scenes: where Pibot is met after Area 2's boss, in the

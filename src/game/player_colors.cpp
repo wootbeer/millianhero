@@ -12,9 +12,12 @@
 // segment holding a palette gets a copy, put in the display list behind a
 // branch over it, with the suit's whites and greys tinted to the player's
 // color and the pinks turned to its accent hue; the segment command then
-// points at the copy. The model's own data is never changed, so each player
-// draws in their own colors. Skin, the belt and everything else stay.
+// points at the copy. Where a part has more in that segment than the copy
+// holds (the Bomber Marine's corners are 8 KB further on), the segment stays
+// and the part's list is copied, with its palettes pointed at copies. The
+// model's own data is never changed, so each player draws in their own colors. Skin, the belt and everything else stay.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -131,36 +134,92 @@ namespace {
         return { "Custom", (uint8_t)(r * 255), (uint8_t)(g * 255), (uint8_t)(b * 255), (hue + 180) % 360 };
     }
 
-    // A palette a part loads: where in which segment, and how many colors.
-    struct Palette {
-        uint32_t segment, offset, count;
+    // What a part's list reads from a segment: where in it, and how much.
+    struct Read {
+        uint32_t segment, offset, size;
+        uint32_t palette; // the command setting its address, from the list's start; kNotPalette if it's no palette
+    };
+    constexpr uint32_t kNotPalette = ~0u;
+    struct Part {
+        std::vector<Read> reads;
+        uint32_t commands = 0; // in its list, the end included; 0 if that wasn't found
     };
 
-    // The palettes a part's display list loads.
-    void find_palettes(uint8_t* rdram, uint32_t dl, std::vector<Palette>& out) {
-        uint32_t timg = 0;
-        for (int n = 0; n < 512 && in_rdram(dl); n++, dl += 8) {
-            const uint32_t w0 = read32(rdram, dl), w1 = read32(rdram, dl + 4);
-            const uint8_t op = w0 >> 24;
-            if (op == 0xB8) {
-                return; // G_ENDDL
+    // The commands that set each segment (G_MOVEWORD G_MW_SEGMENT), 0 for one the draw didn't set.
+    using Segments = std::array<uint32_t, 16>;
+
+    uint32_t segment_base(uint8_t* rdram, uint32_t command) {
+        return (read32(rdram, command + 4) & 0x1FFFFFFF) | 0x80000000;
+    }
+
+    // Bomberman's own palettes are the same in every stage: the suit's has the
+    // face's light skin, the pinks' have a near-white pink and one of two light
+    // ones. His vehicles are drawn with him and have neither: they keep theirs.
+    bool is_bombermans(uint8_t* rdram, uint32_t palette, uint32_t count) {
+        bool skin = false, lightest = false, light = false;
+        for (uint32_t i = 0; i < count; i++) {
+            const uint16_t c = read16(rdram, palette + i * 2);
+            skin |= c == 0xFEA7;
+            lightest |= c == 0xFDFF;
+            light |= c == 0xFC3B || c == 0xFCFB;
+        }
+        return skin || (lightest && light);
+    }
+
+    Part read_part(uint8_t* rdram, uint32_t list, const Segments& segments) {
+        Part part;
+        uint32_t image = 0, image_size = 0, image_command = 0;
+        auto add = [&](uint32_t address, uint32_t size, uint32_t palette) {
+            const uint32_t segment = (address >> 24) & 0xF;
+            if (segment != 0) {
+                part.reads.push_back({ segment, address & 0xFFFFFF, size, palette });
             }
-            if (op == 0xFD) {
-                timg = ((w0 >> 19) & 3) == 2 ? w1 : 0; // a 16-bit image: maybe a palette
-            }
-            else if (op == 0xF0 && timg != 0) {
-                // G_LOADTLUT: the last color's index in lrs, 10.2 fixed point.
-                const uint32_t count = ((w1 >> 14) & 0x3FF) + 1;
-                const uint32_t segment = (timg >> 24) & 0xF;
-                if (segment != 0 && count <= 256) {
-                    out.push_back({ segment, timg & 0xFFFFFF, count });
+        };
+        for (uint32_t n = 0; n < 512 && in_rdram(list + n * 8); n++) {
+            const uint32_t w0 = read32(rdram, list + n * 8), w1 = read32(rdram, list + n * 8 + 4);
+            switch (w0 >> 24) {
+                case 0xB8: // G_ENDDL
+                    part.commands = n + 1;
+                    return part;
+                case 0xFD: // G_SETTIMG
+                    image = w1;
+                    image_size = (w0 >> 19) & 3;
+                    image_command = n;
+                    break;
+                case 0xF0: { // G_LOADTLUT: the last color's index in lrs, 10.2 fixed point
+                    const uint32_t count = ((w1 >> 14) & 0x3FF) + 1;
+                    const uint32_t command = segments[(image >> 24) & 0xF];
+                    const bool ours = image_size == 2 && count <= 256 && command != 0 &&
+                        is_bombermans(rdram, segment_base(rdram, command) + (image & 0xFFFFFF), count);
+                    add(image, count * 2, ours ? image_command : kNotPalette);
+                    break;
                 }
-                timg = 0;
-            }
-            else if (op == 0x06 && ((w0 >> 16) & 0xFF) != 0) {
-                return; // a branch: not followed
+                case 0xF3: // G_LOADBLOCK: the last texel's index in lrs
+                    add(image, ((((w1 >> 12) & 0xFFF) + 1) << image_size) / 2, kNotPalette);
+                    break;
+                case 0xF4: // G_LOADTILE: not worked out how much, so more than is ever copied
+                    add(image, 0x10000, kNotPalette);
+                    break;
+                case 0x04: // G_VTX
+                    add(w1, ((w0 >> 10) & 0x3F) * 16, kNotPalette);
+                    break;
+                case 0x01: // G_MTX
+                    add(w1, 64, kNotPalette);
+                    break;
+                case 0x03: // G_MOVEMEM: a light
+                    add(w1, 16, kNotPalette);
+                    break;
+                case 0x06: // G_DL
+                    add(w1, 0x10000, kNotPalette);
+                    if (((w0 >> 16) & 0xFF) != 0) {
+                        return part; // a branch: not followed
+                    }
+                    break;
+                default:
+                    break;
             }
         }
+        return part;
     }
 }
 
@@ -189,78 +248,122 @@ void bmh::player_colors::recolor(uint8_t* rdram, int player, uint32_t start) {
         return;
     }
 
-    // The segments the draw set (G_MOVEWORD G_MW_SEGMENT), and the parts it calls.
-    std::map<uint32_t, uint32_t> segment_cmd; // segment: its command's address
-    std::set<uint32_t> parts;
+    // The parts it calls. Several calls can share one.
+    struct Call {
+        uint32_t command, list;
+        Segments segments;
+        const Part* part;
+    };
+    std::vector<Call> calls;
+    std::map<std::pair<uint32_t, Segments>, Part> parts;
+    Segments segments{};
     for (uint32_t a = start; a < end; a += 8) {
         const uint32_t w0 = read32(rdram, a), w1 = read32(rdram, a + 4);
         const uint8_t op = w0 >> 24;
         if (op == 0xBC && (w0 & 0xFF) == 6) {
-            segment_cmd[((w0 >> 8) & 0xFFFF) / 4 & 0xF] = a;
+            segments[((w0 >> 8) & 0xFFFF) / 4 & 0xF] = a;
         }
         else if (op == 0x06 && in_rdram(w1)) {
-            parts.insert(w1);
-        }
-    }
-    std::vector<Palette> found;
-    for (uint32_t part : parts) {
-        find_palettes(rdram, part, found);
-    }
-    // Several parts share a palette: each once.
-    std::vector<Palette> palettes;
-    std::set<std::pair<uint32_t, uint32_t>> seen;
-    for (const Palette& p : found) {
-        if (seen.insert({ p.segment, p.offset }).second) {
-            palettes.push_back(p);
+            auto [it, added] = parts.try_emplace({ w1, segments });
+            if (added) {
+                it->second = read_part(rdram, w1, segments);
+            }
+            calls.push_back({ a, w1, segments, &it->second });
         }
     }
 
-    // Each segment with palettes: how much of it to copy.
+    // How much of each segment to copy, by its command: up to the last palette's end.
     std::map<uint32_t, uint32_t> copy_size;
-    for (const Palette& p : palettes) {
-        if (segment_cmd.count(p.segment) != 0) {
-            uint32_t& size = copy_size[p.segment];
-            size = std::max(size, p.offset + p.count * 2);
+    for (const Call& call : calls) {
+        for (const Read& read : call.part->reads) {
+            const uint32_t command = call.segments[read.segment];
+            if (read.palette != kNotPalette && command != 0) {
+                uint32_t& size = copy_size[command];
+                size = std::max(size, (read.offset + read.size + 7) & ~7u);
+            }
         }
     }
-    uint32_t total = 0;
-    for (auto& [segment, size] : copy_size) {
-        size = (size + 7) & ~7u;
-        if (size > 0x800) {
-            size = 0;
-        }
-        total += size;
-    }
-    if (total == 0) {
+    if (copy_size.empty()) {
         return;
+    }
+    // None of it where that's a lot, or something else is read past it: its parts' lists are copied.
+    for (const Call& call : calls) {
+        for (const Read& read : call.part->reads) {
+            auto it = copy_size.find(call.segments[read.segment]);
+            if (it != copy_size.end() && (it->second > 0x800 || read.offset + read.size > it->second)) {
+                it->second = 0;
+            }
+        }
     }
 
     // The copies, in the display list behind a branch over them.
-    uint32_t head = end;
-    const uint32_t data = head + 8;
-    write32(rdram, head, 0x06010000); // G_DL, no push: a branch
-    write32(rdram, head + 4, data + total);
+    const uint32_t data = end + 8;
     uint32_t at = data;
-    for (const auto& [segment, size] : copy_size) {
+    auto copy = [&](uint32_t from, uint32_t size) {
+        const uint32_t to_address = at;
+        for (uint32_t i = 0; i < size; i += 4) {
+            write32(rdram, at + i, read32(rdram, from + i));
+        }
+        at += (size + 7) & ~7u;
+        return to_address;
+    };
+    auto tint = [&](uint32_t address, uint32_t size) {
+        for (uint32_t i = 0; i < size; i += 2) {
+            write16(rdram, address + i, recolor_one(read16(rdram, address + i), to));
+        }
+    };
+    auto base = [&](uint32_t command) { return segment_base(rdram, command); };
+
+    // First the lists, while the segments still say where the model's own data is.
+    std::map<uint32_t, uint32_t> palettes; // the model's: its copy
+    std::map<std::pair<uint32_t, Segments>, uint32_t> lists;
+    for (const Call& call : calls) {
+        const Part& part = *call.part;
+        auto& list = lists[{ call.list, call.segments }];
+        for (const Read& read : part.reads) {
+            const uint32_t command = call.segments[read.segment];
+            if (list != 0 || part.commands == 0 || read.palette == kNotPalette || command == 0 || copy_size[command] != 0) {
+                continue;
+            }
+            list = copy(call.list, part.commands * 8);
+        }
+        if (list == 0) {
+            continue;
+        }
+        for (const Read& read : part.reads) {
+            const uint32_t command = call.segments[read.segment];
+            if (read.palette == kNotPalette || command == 0 || copy_size[command] != 0) {
+                continue;
+            }
+            uint32_t& palette = palettes[base(command) + read.offset];
+            if (palette == 0) {
+                palette = copy(base(command) + read.offset, read.size);
+                tint(palette, read.size);
+            }
+            write32(rdram, list + read.palette * 8 + 4, palette & 0x1FFFFFFF);
+        }
+        write32(rdram, call.command + 4, list);
+    }
+    // Then the segments.
+    for (const auto& [command, size] : copy_size) {
         if (size == 0) {
             continue;
         }
-        const uint32_t cmd = segment_cmd[segment];
-        const uint32_t base = (read32(rdram, cmd + 4) & 0x1FFFFFFF) | 0x80000000;
-        for (uint32_t i = 0; i < size; i += 4) {
-            write32(rdram, at + i, read32(rdram, base + i));
-        }
-        for (const Palette& p : palettes) {
-            if (p.segment != segment) {
-                continue;
-            }
-            for (uint32_t i = 0; i < p.count; i++) {
-                const uint32_t c = at + p.offset + i * 2;
-                write16(rdram, c, recolor_one(read16(rdram, c), to));
+        const uint32_t segment_copy = copy(base(command), size);
+        std::set<uint32_t> tinted; // several parts share a palette: each once
+        for (const Call& call : calls) {
+            for (const Read& read : call.part->reads) {
+                if (read.palette != kNotPalette && call.segments[read.segment] == command && tinted.insert(read.offset).second) {
+                    tint(segment_copy + read.offset, read.size);
+                }
             }
         }
-        write32(rdram, cmd + 4, at & 0x1FFFFFFF);
-        at += size;
+        write32(rdram, command + 4, segment_copy & 0x1FFFFFFF);
     }
+    if (at == data) {
+        return;
+    }
+    write32(rdram, end, 0x06010000); // G_DL, no push: a branch
+    write32(rdram, end + 4, at);
     write32(rdram, kDisplayListHead, at);
 }
