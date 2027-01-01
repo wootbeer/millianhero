@@ -282,17 +282,28 @@ void bmh::config::add_graphics_options(recomp::config::Config& graphics) {
 
     namespace options = recompui::config::graphics::options;
     recompui::config::set_option_order(recompui::config::graphics::id, {
-        // The window and what's in it.
+        // The window and the picture's size.
         options::wm_option, options::res_option, auto_resolution_id, options::ds_option, options::ar_option, options::hr_option,
+        // How smoothly it moves.
         options::rr_option, options::rr_manual_value,
 #if !defined(__ANDROID__)
         vsync_id,
 #endif
-        show_fps_id, show_frame_times_id, field_of_view_id, terrain_distance_id, object_distance_id,
-        // How clean the picture is.
-        options::msaa_option, edge_smoothing_id, texture_filtering_id, texture_enhancement_id, calm_textures_id, art_2d_id, smooth_menus_id, smooth_hud_id, picture_scaling_id, sharpen_id, texture_packs_id,
-        // How it looks.
-        color_look_id, pixel_lighting_id, shadows_id, ambient_occlusion_id, glow_id, bloom_id, vignette_id, screen_filter_id, screen_filter_area_id, brightness_id, contrast_id, gamma_id, saturation_id,
+        show_fps_id, show_frame_times_id,
+        // What the camera sees.
+        field_of_view_id, terrain_distance_id, object_distance_id,
+        // Edges.
+        options::msaa_option, edge_smoothing_id,
+        // Textures.
+        texture_filtering_id, texture_enhancement_id, calm_textures_id, texture_packs_id,
+        // Light and shadow.
+        pixel_lighting_id, shadows_id, ambient_occlusion_id, glow_id, bloom_id,
+        // Menus and HUD.
+        art_2d_id, smooth_menus_id, smooth_hud_id,
+        // The finished picture.
+        screen_filter_id, screen_filter_area_id, picture_scaling_id, sharpen_id, vignette_id,
+        // Its colors.
+        color_look_id, brightness_id, contrast_id, gamma_id, saturation_id,
         // What draws it.
         options::api_option, options::hpfb_option, "gpu_driver",
         "frame_generation", "lsfg_multiplier", "lsfg_quality",

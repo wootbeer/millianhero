@@ -124,6 +124,9 @@
   tried on a device yet.
 
 ### Changed
+- The Graphics tab is sorted again, with the newer options next to the ones like them: picture size, framerate,
+  camera, edges, textures, light and shadow, menus and HUD, filters, colors.
+- The menu's scroll bars are wider and easier to see.
 - Fewer in-between pictures are left out when the graphics card only just can't keep up: one that would be a little
   late is now drawn, where it was skipped.
 - Less input lag, at every framerate and in every version: a picture is drawn as soon as the game has made it. It

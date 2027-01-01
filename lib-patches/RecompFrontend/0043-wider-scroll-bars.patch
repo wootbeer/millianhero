@@ -1,0 +1,54 @@
+diff --git a/recompui/src/data/base_rcss.cpp b/recompui/src/data/base_rcss.cpp
+index d19b9b9..e20f2a2 100644
+--- a/recompui/src/data/base_rcss.cpp
++++ b/recompui/src/data/base_rcss.cpp
+@@ -55,15 +55,15 @@ scrollbarvertical slidertrack, scrollbarhorizontal slidertrack {
+   opacity: 0.05;
+ }
+ scrollbarvertical sliderbar, scrollbarhorizontal sliderbar {
+-  border-radius: 5dp;
++  border-radius: 8dp;
+   background: PrimaryL;
+-  opacity: 0.1;
++  opacity: 0.2;
+ }
+ scrollbarvertical sliderbar:hover:not(:active), scrollbarhorizontal sliderbar:hover:not(:active) {
+-  opacity: 0.2;
++  opacity: 0.35;
+ }
+ scrollbarvertical sliderbar:active, scrollbarhorizontal sliderbar:active {
+-  opacity: 0.3;
++  opacity: 0.45;
+ }
+ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc, scrollbarhorizontal sliderarrowdec, scrollbarhorizontal sliderarrowinc {
+   width: 0;
+@@ -71,23 +71,23 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc, scrollbarhor
+ }
+ 
+ scrollbarvertical {
+-  width: 12dp;
++  width: 20dp;
+ }
+ scrollbarvertical slidertrack {
+-  width: 12dp;
++  width: 20dp;
+ }
+ scrollbarvertical sliderbar {
+-  width: 12dp;
++  width: 20dp;
+ }
+ 
+ scrollbarhorizontal {
+-  height: 12dp;
++  height: 20dp;
+ }
+ scrollbarhorizontal slidertrack {
+-  height: 12dp;
++  height: 20dp;
+ }
+ scrollbarhorizontal sliderbar {
+-  height: 12dp;
++  height: 20dp;
+ }
+ )";
+ 
