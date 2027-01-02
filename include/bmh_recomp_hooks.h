@@ -122,6 +122,8 @@ int bmh_terrain_pick(uint8_t* rdram, void* ctx);
 int32_t bmh_field_of_view(int32_t bits);
 // How far the camera sees, from what the level says.
 float bmh_far_plane(float level);
+// And from how near.
+float bmh_near_plane(uint8_t* rdram);
 // The terrain's fog factors to go with it, and how far its fog lets one see (src/game/terrain.cpp).
 int32_t bmh_terrain_fog(uint8_t* rdram, int32_t factors);
 float bmh_fog_reach(uint8_t* rdram);

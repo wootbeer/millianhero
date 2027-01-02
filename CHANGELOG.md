@@ -146,6 +146,9 @@
 ### Fixed
 - Big dark strips no longer spin across the picture in the underwater stages with a player color other than white.
   Gloves and boots now get the player's color with every vehicle too, and the vehicles keep their own.
+- Ambient Occlusion, and Glow where something glows, no longer crash the game with the framerate at Original.
+- The princess's legs are no longer cut off in widescreen in the prison scene's close-up. They were too near the camera
+  to be drawn, which a 4:3 picture left out of view.
 - With Terrain Draw Distance raised, the fog in stages such as Millian Road stayed nearly where it was, and far objects
   hung in front of it. The fog now moves back as far as the terrain does, and Object Draw Distance goes no further
   than it lets one see.

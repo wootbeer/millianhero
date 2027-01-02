@@ -300,7 +300,7 @@ text = "if (bmh_terrain_pick(rdram, ctx)) { return; } // bmh: terrain"
 [[patches.hook]]
 func = "eu_func_800821F0"
 before_vram = 0x8008229C
-text = "ctx->f6.fl = bmh_far_plane(ctx->f6.fl); // bmh: how far the camera sees"
+text = "ctx->f6.fl = bmh_far_plane(ctx->f6.fl); ctx->f4.fl = bmh_near_plane(rdram); // bmh: how far the camera sees"
 
 [[patches.hook]]
 func = "eu_func_800183E8"

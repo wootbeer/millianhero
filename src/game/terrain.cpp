@@ -20,6 +20,9 @@
 // draw reads the far plane for the camera; bmh_terrain_fog as the terrain's fog
 // factors are put in the display list. The list is the same at any window
 // size, so netplay's PCs agree.
+//
+// bmh_near_plane is for what's too near the camera to be drawn: one story scene
+// has that outside a 4:3 view, but in sight in widescreen.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -75,11 +78,14 @@ namespace {
         return bmh::running_version() == bmh::Version::JP ? kJp : kUs;
     }
 
+    constexpr float kNearPlane = 100.0f; // the game's, in every level
+    constexpr uint32_t kLevelUs = 0x8016E428, kLevelJp = 0x8016E420; // s32
+    constexpr int kPrisonScene = 134; // the princess lies with her feet to the camera
+
     // The screen's depth, -1 to 1, is base - scale / distance.
     struct Depth {
         float base, scale;
-        explicit Depth(float far_plane) {
-            constexpr float near_plane = 100.0f; // every level's
+        Depth(float far_plane, float near_plane) {
             base = (far_plane + near_plane) / (far_plane - near_plane);
             scale = 2.0f * far_plane * near_plane / (far_plane - near_plane);
         }
@@ -89,10 +95,10 @@ namespace {
     // part of the way to the level's own far plane.
     struct Fog {
         float multiplier, offset;
-        Fog(float own_multiplier, float own_offset, float level, float moved)
+        Fog(float own_multiplier, float own_offset, float level, float moved, float near_plane)
             : multiplier(own_multiplier), offset(own_offset) {
-            if (moved > level) {
-                const Depth from(level), to(moved);
+            if (moved > level || near_plane != kNearPlane) {
+                const Depth from(level, kNearPlane), to(moved, near_plane);
                 // What the N64's numbers hold.
                 multiplier = std::min(own_multiplier * from.scale * (moved / level) / to.scale, 32000.0f);
                 // The same where it's half thick, which also holds when the multiplier had to be less.
@@ -112,15 +118,21 @@ extern "C" float bmh_far_plane(float level) {
     return distance == 1 ? std::min(level * 2.0f, open) : open;
 }
 
+extern "C" float bmh_near_plane(uint8_t* rdram) {
+    const int level = MEM_W(0, kseg0(bmh::running_version() == bmh::Version::JP ? kLevelJp : kLevelUs));
+    return level == kPrisonScene ? 10.0f : kNearPlane;
+}
+
 // Both factors, s16 each, as in the display list.
 extern "C" int32_t bmh_terrain_fog(uint8_t* rdram, int32_t factors) {
     const float level = read_float(rdram, addresses().far_plane);
     const float moved = bmh_far_plane(level);
     const float multiplier = (int16_t)(factors >> 16), offset = (int16_t)factors;
-    if (!(moved > level) || multiplier <= 0.0f) {
+    const float near_plane = bmh_near_plane(rdram);
+    if ((!(moved > level) && near_plane == kNearPlane) || multiplier <= 0.0f) {
         return factors;
     }
-    const Fog fog(multiplier, offset, level, moved);
+    const Fog fog(multiplier, offset, level, moved, near_plane);
     const int32_t m = (int32_t)std::lround(fog.multiplier);
     const int32_t o = (int32_t)std::clamp(std::lround(fog.offset), -32768l, 32767l);
     return (int32_t)((uint32_t)m << 16 | ((uint32_t)o & 0xFFFF));
@@ -135,8 +147,8 @@ extern "C" float bmh_fog_reach(uint8_t* rdram) {
     if (MEM_BU(0, kseg0(at.fog)) == 0 || !(end > start) || !(level > 0.0f)) {
         return moved;
     }
-    const Fog fog(128000.0f / (end - start), (500.0f - start) * 256.0f / (end - start), level, moved);
-    const Depth depth(moved);
+    const Fog fog(128000.0f / (end - start), (500.0f - start) * 256.0f / (end - start), level, moved, bmh_near_plane(rdram));
+    const Depth depth(moved, bmh_near_plane(rdram));
     const float left = depth.base - (170.0f - fog.offset) / fog.multiplier;
     return left > depth.scale / moved ? depth.scale / left : moved;
 }
