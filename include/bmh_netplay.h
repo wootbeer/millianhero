@@ -24,6 +24,8 @@ namespace bmh::netplay {
     int local_port();
     // A joiner whose host is gone (left or lost): it plays on alone.
     bool host_gone();
+    // This PC's player is player 1, who has the camera: always out of a session.
+    bool has_camera();
     // One sweep of the game's controller reads: hands over this player's
     // read and fills `out` with every port's for this sweep, waiting for the
     // other player's if it hasn't come.

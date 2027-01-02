@@ -108,6 +108,11 @@ default layout maps the N64 controller one to one: the stick on the left
 stick, A and B on the face buttons, the C buttons on the right stick, Z on the
 left trigger.
 
+**Free Camera** (Controls tab, off by default, experimental) turns the camera
+with the right stick or the mouse in the on-foot stages, as far as the game's
+own C button view goes. Click the stick or the mouse wheel to center it. R does
+what C-Down did, and the mouse's left and right buttons are B and R.
+
 **Android:** a controller or a handheld's controls work as above. Back opens
 the settings. The on-screen buttons are set on the **Touch** tab.
 

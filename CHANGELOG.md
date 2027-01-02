@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- Controls tab: Free Camera (experimental, off by default), to turn the camera with the right stick or the mouse, also
+  while moving, with its speeds and Invert Y-Axis and X-Axis. It turns as far as the game's own C button view, on foot
+  only. Clicking the stick or the mouse wheel centers it. The mouse's left button is B, its right one R.
 - Graphics tab: Screen Filter On, to have the CRT, scanlines, LCD or xBR look on Menus and HUD only, and the 3D
   picture as it is.
 - Graphics tab: Shadows (Original, Smooth, Soft). Smooth has clean edges at any resolution, Soft fades out.

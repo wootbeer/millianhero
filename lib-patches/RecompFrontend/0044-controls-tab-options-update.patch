@@ -1,0 +1,89 @@
+diff --git a/recompui/src/config/ui_config_page_controls.cpp b/recompui/src/config/ui_config_page_controls.cpp
+index 77c18f4..4f0f8b4 100644
+--- a/recompui/src/config/ui_config_page_controls.cpp
++++ b/recompui/src/config/ui_config_page_controls.cpp
+@@ -230,6 +230,7 @@ void ConfigPageControls::process_event(const Event &e) {
+             last_update_index = update_index;
+             render_all();
+         }
++        update_moved_options();
+         queue_update();
+         break;
+     default:
+@@ -237,6 +238,22 @@ void ConfigPageControls::process_event(const Event &e) {
+     }
+ }
+ 
++void ConfigPageControls::update_moved_options() {
++    for (MovedOption &moved : moved_options) {
++        const recomp::config::Config &option_config = config::get_config(moved.config_id);
++        const bool disabled = option_config.is_config_option_disabled(moved.index);
++        const bool hidden = option_config.is_config_option_hidden(moved.index);
++        if (disabled != moved.disabled) {
++            moved.disabled = disabled;
++            moved.element->update_disabled();
++        }
++        if (hidden != moved.hidden) {
++            moved.hidden = hidden;
++            moved.element->update_hidden();
++        }
++    }
++}
++
+ void ConfigPageControls::force_update() {
+     update_index++;
+ }
+@@ -368,6 +385,7 @@ void ConfigPageControls::render_body_players() {
+ 
+     auto body_left = body->get_left();
+     body_left->clear_children();
++    moved_options.clear();
+     player_cards.clear();
+ 
+     body_left->set_display(Display::Block);
+@@ -499,6 +517,7 @@ void ConfigPageControls::render_control_mappings() {
+ 
+     auto body_left = body->get_left();
+     body_left->clear_children();
++    moved_options.clear();
+ 
+     body_left->set_display(Display::Block);
+     body_left->set_padding(0.0f);
+@@ -558,6 +577,8 @@ void ConfigPageControls::render_control_mappings() {
+                 element->set_padding_left(GameInputRow::left_padding);
+                 element->update_disabled();
+                 element->update_hidden();
++                moved_options.push_back({ moved.config_id, index, element,
++                    option_config->is_config_option_disabled(index), option_config->is_config_option_hidden(index) });
+             }
+         }
+ 
+diff --git a/recompui/src/config/ui_config_page_controls.h b/recompui/src/config/ui_config_page_controls.h
+index dd8ff24..15991da 100644
+--- a/recompui/src/config/ui_config_page_controls.h
++++ b/recompui/src/config/ui_config_page_controls.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "elements/ui_config_page.h"
++#include "ui_config_option.h"
+ #include "recompinput/recompinput.h"
+ #include "recompinput/input_binding.h"
+ #include "elements/ui_button.h"
+@@ -150,6 +151,16 @@ protected:
+     std::vector<PlayerCard*> player_cards;
+     std::vector<GameInputRowsWrapper*> rows_wrappers;
+     std::vector<GameInputRow*> game_input_rows;
++    // Options of other tabs shown here (config::show_option_on_controls_tab), and whether each was
++    // disabled and hidden when last looked at: one can depend on another.
++    struct MovedOption {
++        std::string config_id;
++        size_t index;
++        ConfigOptionElement *element;
++        bool disabled, hidden;
++    };
++    std::vector<MovedOption> moved_options;
++    void update_moved_options();
+     IconToggle *keyboard_toggle;
+     Element *description_container = nullptr;
+     on_player_bind_callback on_player_bind;

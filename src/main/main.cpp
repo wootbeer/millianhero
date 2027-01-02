@@ -49,6 +49,7 @@
 #include "bmh_debug_log.h"
 #include "bmh_cheats.h"
 #include "bmh_second_player.h"
+#include "bmh_free_camera.h"
 #include "util/file.h"
 
 #include "recompinput/input_mapping.h"
@@ -602,6 +603,7 @@ static bool get_netplay_input(int player_index, uint16_t* buttons_out, float* x_
         else {
             buttons &= (uint16_t)~bmh::chat::chat_held_buttons();
         }
+        bmh::free_camera::send(read.extras, !bmh::chat::typing());
         read.response = 1; // this player's controller is always there
         read.buttons = buttons;
         bmh::netplay::exchange(read, sweep_reads);
@@ -616,6 +618,7 @@ static bool get_netplay_input(int player_index, uint16_t* buttons_out, float* x_
             sweep_reads[0] = sweep_reads[local];
             sweep_reads[local] = bmh::inputrec::PortRead{};
         }
+        bmh::free_camera::receive(sweep_reads[0].extras);
         // Player 2's Bomberman plays while the joiner is in (both PCs see the
         // same reads, so they agree on the sweep it leaves at).
         bmh::second_player::set_netplay_present(!took_over && sweep_reads[1].response != 0);
@@ -663,6 +666,9 @@ static bool get_n64_input(int player_index, uint16_t* buttons_out, float* x_out,
 static bool read_local_input(int port, int profile, uint16_t* buttons_out, float* x_out, float* y_out) {
     const int player_index = port;
     bool got = false;
+    if (profile == 0) {
+        bmh::free_camera::before_read();
+    }
     got = recompinput::profiles::get_n64_input(profile, buttons_out, x_out, y_out);
     // BMH_DEBUG_INPUT, BMH_DEBUG_INPUT2 (include/bmh_debug_log.h).
     float x = *x_out, y = *y_out;
@@ -678,6 +684,11 @@ static bool read_local_input(int port, int profile, uint16_t* buttons_out, float
         bmh::android::add_touch_input(buttons_out, x_out, y_out);
     }
 #endif
+    if (profile == 0) {
+        const uint16_t before = *buttons_out;
+        bmh::free_camera::after_read(buttons_out);
+        got |= *buttons_out != before;
+    }
     return got;
 }
 
@@ -908,6 +919,7 @@ int main(int argc, char** argv) {
 
     recompinput::players::set_single_player_mode(true);
     bmh::set_default_controls();
+    bmh::free_camera::init();
 
     // The config tabs must be finalized before recomp::start(): the menus
     // RT64 creates on the graphics thread require it.

@@ -8,6 +8,11 @@
 namespace {
     const std::string rumble_pak_id = "rumble_pak";
     const std::string english_text_id = "english_text";
+    const std::string free_camera_id = "free_camera";
+    const std::string free_camera_stick_id = "free_camera_stick_speed";
+    const std::string free_camera_mouse_id = "free_camera_mouse_speed";
+    const std::string free_camera_invert_y_id = "free_camera_invert_y";
+    const std::string free_camera_invert_x_id = "free_camera_invert_x";
 
     // Looked up by id on each read: the Config& create_general_tab() returns
     // lives in a container that moves when later tabs are created, so a
@@ -36,9 +41,55 @@ void bmh::config::add_general_options(recomp::config::Config& general) {
         false
     );
 
+    general.add_bool_option(
+        free_camera_id,
+        "Free Camera (Experimental)",
+#if defined(__ANDROID__)
+        "Turn the camera with the right stick, also while moving. Click the stick to center it."
+#else
+        "Turn the camera with the right stick or the mouse, also while moving. Click the stick or the mouse wheel to "
+        "center it."
+#endif
+        "<br/><br/>"
+        "It turns as far as the game's own C button view: part of the way to each side, and up. On foot only, not in the "
+        "vehicle stages or against bosses. Player 1 has the camera."
+        "<br/><br/>"
+        "While it's in use the right stick doesn't press the buttons it's bound to: R does what C-Down did."
+#if !defined(__ANDROID__)
+        "<br/><br/>"
+        "The mouse's left button is B and its right one R, unless they're bound to something else below."
+#endif
+        ,
+        false
+    );
+    general.add_number_option(free_camera_stick_id, "Camera Stick Speed",
+        "Free Camera: how fast the right stick turns the camera.", 10, 100, 5, 0, true, 50);
+#if !defined(__ANDROID__)
+    general.add_number_option(free_camera_mouse_id, "Camera Mouse Speed",
+        "Free Camera: how far the mouse turns the camera. At 0% the mouse isn't used.", 0, 100, 5, 0, true, 50);
+#endif
+    general.add_bool_option(free_camera_invert_y_id, "Invert Y-Axis",
+        "Free Camera: swaps up and down for the right stick and the mouse. Off, down looks down from higher up.", false);
+    general.add_bool_option(free_camera_invert_x_id, "Invert X-Axis",
+        "Free Camera: swaps left and right for the right stick and the mouse. Off, right looks to the right.", false);
+    for (const std::string& id : { free_camera_stick_id,
+#if !defined(__ANDROID__)
+             free_camera_mouse_id,
+#endif
+             free_camera_invert_y_id, free_camera_invert_x_id }) {
+        general.add_option_hidden_dependency(id, free_camera_id, false);
+    }
+
     // Shown on the Controls tab, above the mappings, instead
     // (lib-patches/RecompFrontend/0002).
     recompui::config::show_option_on_controls_tab(recompui::config::general::id, recompui::config::general::options::joystick_deadzone);
+    recompui::config::show_option_on_controls_tab(recompui::config::general::id, free_camera_id);
+    recompui::config::show_option_on_controls_tab(recompui::config::general::id, free_camera_stick_id);
+#if !defined(__ANDROID__)
+    recompui::config::show_option_on_controls_tab(recompui::config::general::id, free_camera_mouse_id);
+#endif
+    recompui::config::show_option_on_controls_tab(recompui::config::general::id, free_camera_invert_y_id);
+    recompui::config::show_option_on_controls_tab(recompui::config::general::id, free_camera_invert_x_id);
 
     recompui::config::set_option_order(recompui::config::general::id, {
         rumble_pak_id, recompui::config::general::options::rumble_strength,
@@ -61,6 +112,30 @@ bool bmh::config::get_english_text() {
         return false;
     }
     return std::get<bool>(recompui::config::get_general_config().get_option_value(english_text_id));
+}
+
+bool bmh::config::get_free_camera() {
+    return options_added && std::get<bool>(recompui::config::get_general_config().get_option_value(free_camera_id));
+}
+
+float bmh::config::get_free_camera_stick_speed() {
+    return options_added ? (float)std::get<double>(recompui::config::get_general_config().get_option_value(free_camera_stick_id)) : 50.0f;
+}
+
+float bmh::config::get_free_camera_mouse_speed() {
+#if defined(__ANDROID__)
+    return 0.0f;
+#else
+    return options_added ? (float)std::get<double>(recompui::config::get_general_config().get_option_value(free_camera_mouse_id)) : 0.0f;
+#endif
+}
+
+bool bmh::config::get_free_camera_invert_x() {
+    return options_added && std::get<bool>(recompui::config::get_general_config().get_option_value(free_camera_invert_x_id));
+}
+
+bool bmh::config::get_free_camera_invert_y() {
+    return options_added && std::get<bool>(recompui::config::get_general_config().get_option_value(free_camera_invert_y_id));
 }
 
 void bmh::config::lock_general_start_options() {

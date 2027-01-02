@@ -127,6 +127,9 @@ void bmh_hud_begin(uint8_t* rdram, void* ctx);
 void bmh_hud_end(uint8_t* rdram, void* ctx);
 void bmh_hud_element(uint8_t* rdram, void* ctx, int x);
 void bmh_hud_number(uint8_t* rdram, void* ctx, int x);
+// The right stick and the mouse turn the camera (src/game/free_camera.cpp).
+void bmh_free_camera(uint8_t* rdram);
+void bmh_free_camera_reset(void);
 // The game cleared every model slot (a stage loads).
 void bmh_coop_slots_cleared(uint8_t* rdram, void* ctx);
 

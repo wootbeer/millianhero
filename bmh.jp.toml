@@ -364,6 +364,18 @@ func = "jp_func_80069FEC"
 before_vram = 0x8006A0A8
 text = "bmh_cheat_level_chosen(rdram, 0x8016E420); // bmh: cheats"
 
+# Free Camera: the turn of the game's own look around, just before it's used, and a stage's camera
+# starting (src/game/free_camera.cpp).
+[[patches.hook]]
+func = "jp_func_800724CC"
+before_vram = 0x80072870
+text = "bmh_free_camera(rdram); // bmh: free camera"
+
+[[patches.hook]]
+func = "jp_func_80076538"
+before_vram = 0x80076538
+text = "bmh_free_camera_reset(); // bmh: free camera"
+
 # --- Sound volumes ---------------------------------------------------------------
 # The Sound tab's Music Volume and Sound Effects Volume scale the volume the
 # game gives the music's sequence player and each sound effect

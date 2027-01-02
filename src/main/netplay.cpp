@@ -2485,6 +2485,10 @@ bool bmh::netplay::host_gone() {
     return enabled && local != 0 && alone;
 }
 
+bool bmh::netplay::has_camera() {
+    return !active() || local_port() == 0 || host_gone();
+}
+
 int bmh::netplay::local_port() {
     check();
     return local;

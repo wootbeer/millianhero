@@ -81,6 +81,14 @@ namespace bmh::config {
     void add_touch_options(recomp::config::Config& touch);
 #endif
 
+    // Free Camera (Controls tab; src/game/free_camera.cpp), its speeds (50 the usual; the mouse's 0 is
+    // off) and which ways are swapped.
+    bool get_free_camera();
+    float get_free_camera_stick_speed();
+    float get_free_camera_mouse_speed();
+    bool get_free_camera_invert_x();
+    bool get_free_camera_invert_y();
+
     // Show FPS (src/main/fps_counter.cpp); update it as the game's window is.
     bool get_show_fps();
     void update_fps_counter();
