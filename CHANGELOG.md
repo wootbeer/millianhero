@@ -146,6 +146,7 @@
 ### Fixed
 - Big dark strips no longer spin across the picture in the underwater stages with a player color other than white.
   Gloves and boots now get the player's color with every vehicle too, and the vehicles keep their own.
+- Free Camera did nothing in Spiral Tower.
 - Free Camera's mouse no longer stops working, with the pointer left visible, after closing the menu or coming back
   from another window.
 - Ambient Occlusion, and Glow where something glows, no longer crash the game with the framerate at Original.

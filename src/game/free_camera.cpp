@@ -54,7 +54,7 @@ namespace {
     constexpr uint16_t kB = 0x4000, kR = 0x0010, kCUp = 0x0008, kCLeft = 0x0002, kCRight = 0x0001;
 
     struct Addresses {
-        uint32_t camera;  // s32: which of the game's cameras the stage has; 2 follows Bomberman on foot
+        uint32_t camera;  // s32: which of the game's cameras the stage has; 2 follows Bomberman, 6 circles the stage's middle
         uint32_t vehicle; // s8: 0 on foot
         uint32_t level;   // s32
         uint32_t side, up; // f32: the turn, degrees; to the left and up are positive
@@ -316,7 +316,9 @@ void bmh::free_camera::receive(const inputrec::Extras& extras) {
 extern "C" void bmh_free_camera(uint8_t* rdram) {
     const Addresses& at = bmh::running_version() == bmh::Version::JP ? kJp : kUs;
     const int32_t level = read32(rdram, at.level);
-    const bool turnable = read32(rdram, at.camera) == 2 && read8(rdram, at.vehicle) == 0 && !is_boss(level);
+    // 6 is for the bosses, and Spiral Tower.
+    const int32_t camera = read32(rdram, at.camera);
+    const bool turnable = (camera == 2 || camera == 6) && read8(rdram, at.vehicle) == 0 && !is_boss(level);
     seen_level.store(level);
     seen_camera.store(read32(rdram, at.camera));
     seen_vehicle.store(read8(rdram, at.vehicle));
