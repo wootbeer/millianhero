@@ -7,6 +7,9 @@
 
 namespace bmh::free_camera {
     // Before the game starts: the mouse.
+    // BMH_MOUSE_LOG=<file>: notes there each second, and as it changes, what the mouse needs to turn the camera and
+    // what came from it. From the window's thread, after its events.
+    void log_mouse();
     void init();
     // This PC's player 1 reads their controls: the right stick is the camera's from before() to after(), so
     // it doesn't also press what it's bound to. after() gets the buttons, and adds the mouse's.

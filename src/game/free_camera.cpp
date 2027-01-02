@@ -19,10 +19,18 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #include "SDL.h"
 #else
 #include "SDL2/SDL.h"
@@ -126,14 +134,22 @@ namespace {
         return recompinput::get_input_digital(0, field) && !is_bound(profile, field);
     }
 
+    // For BMH_MOUSE_LOG.
+    std::atomic<int32_t> seen_level = -1, seen_camera = -1, seen_vehicle = -1;
+    std::atomic<uint32_t> motions = 0, motions_taken = 0;
+
 #if !defined(__ANDROID__)
     bool mouse_in_use() {
         return bmh::config::get_free_camera_mouse_speed() > 0.0f && in_use();
     }
 
     int SDLCALL watch_events(void*, SDL_Event* event) {
+        if (event->type == SDL_MOUSEMOTION) {
+            motions++;
+        }
         if (event->type == SDL_MOUSEMOTION && SDL_GetRelativeMouseMode() && !recompinput::game_input_disabled() && mouse_in_use()) {
             std::scoped_lock lock(mutex);
+            motions_taken++;
             mouse_x += (float)event->motion.xrel;
             mouse_y += (float)event->motion.yrel;
         }
@@ -206,6 +222,50 @@ void bmh::free_camera::init() {
 #endif
 }
 
+void bmh::free_camera::log_mouse() {
+#if !defined(__ANDROID__)
+    static std::FILE* file = [] {
+        const char* path = std::getenv("BMH_MOUSE_LOG");
+        return path != nullptr ? std::fopen(path, "w") : nullptr;
+    }();
+    if (file == nullptr) {
+        return;
+    }
+    const int64_t last = last_turnable.load();
+    char now[320];
+    int length = std::snprintf(now, sizeof(now),
+        "free camera %d, mouse speed %.0f, level %d camera %d vehicle %d, turnable %d, has camera %d, menu %d | held %d, keyboard focus %d, mouse focus %d, cursor %d",
+        bmh::config::get_free_camera(), bmh::config::get_free_camera_mouse_speed(), seen_level.load(), seen_camera.load(),
+        seen_vehicle.load(), turnable_now(), bmh::netplay::has_camera(), recompinput::game_input_disabled(),
+        SDL_GetRelativeMouseMode() == SDL_TRUE, SDL_GetKeyboardFocus() != nullptr, SDL_GetMouseFocus() != nullptr,
+        SDL_ShowCursor(SDL_QUERY));
+#if defined(_WIN32)
+    RECT clip{};
+    GetClipCursor(&clip);
+    CURSORINFO cursor{};
+    cursor.cbSize = sizeof(cursor);
+    GetCursorInfo(&cursor);
+    UINT devices = 0;
+    GetRegisteredRawInputDevices(nullptr, &devices, sizeof(RAWINPUTDEVICE));
+    std::snprintf(now + length, sizeof(now) - length, ", clip %ldx%ld, pointer shown %lu, raw devices %u, touch %d",
+        clip.right - clip.left, clip.bottom - clip.top, cursor.flags, devices, SDL_GetNumTouchDevices());
+#else
+    (void)length;
+#endif
+    static char before[320] = "";
+    static int64_t written = 0;
+    if (std::strcmp(now, before) != 0 || now_ns() - written > kSecond) {
+        int x = 0, y = 0;
+        SDL_GetGlobalMouseState(&x, &y);
+        std::fprintf(file, "%.2f %s | %u moves, %u used, at %d,%d, last turnable %.2f s ago\n", SDL_GetTicks() / 1000.0, now,
+            motions.exchange(0), motions_taken.exchange(0), x, y, last == 0 ? -1.0 : (double)(now_ns() - last) / (double)kSecond);
+        std::fflush(file);
+        std::memcpy(before, now, sizeof(before));
+        written = now_ns();
+    }
+#endif
+}
+
 void bmh::free_camera::before_read() {
     recompinput::set_right_analog_suppressed(in_use());
 }
@@ -257,6 +317,9 @@ extern "C" void bmh_free_camera(uint8_t* rdram) {
     const Addresses& at = bmh::running_version() == bmh::Version::JP ? kJp : kUs;
     const int32_t level = read32(rdram, at.level);
     const bool turnable = read32(rdram, at.camera) == 2 && read8(rdram, at.vehicle) == 0 && !is_boss(level);
+    seen_level.store(level);
+    seen_camera.store(read32(rdram, at.camera));
+    seen_vehicle.store(read8(rdram, at.vehicle));
     if (bmh::debug_log_enabled()) {
         static int32_t logged = -1;
         if (logged != level) {
