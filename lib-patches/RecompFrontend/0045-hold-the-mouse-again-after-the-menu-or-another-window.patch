@@ -1,0 +1,192 @@
+diff --git a/recompinput/src/input_events.cpp b/recompinput/src/input_events.cpp
+index c3583e4..e1696fc 100644
+--- a/recompinput/src/input_events.cpp
++++ b/recompinput/src/input_events.cpp
+@@ -5,6 +5,8 @@
+ #include "recompui/config.h"
+ #include "ultramodern/ultramodern.hpp"
+ 
++#include <cstdlib>
++
+ static struct {
+     std::list<std::filesystem::path> files_dropped;
+ } DropState;
+@@ -287,38 +289,79 @@ void set_game_mouse_callback(recompinput::GameMouse (*callback)()) {
+     game_mouse_callback = callback;
+ }
+ 
+-void handle_events() {
+-    SDL_Event cur_event;
+-    static bool started = false;
+-    static bool exited = false;
+-    while (SDL_PollEvent(&cur_event) && !exited) {
+-        exited = sdl_event_filter(nullptr, &cur_event);
++// Whether the mouse has sent relative motion since update_cursor last ran.
++static bool mouse_motion_seen = false;
+ 
+-        bool has_mouse_sensitivity = recompui::config::general::has_mouse_sensitivity_option();
++// Shows or hides the cursor, and holds it in the window while the game uses the mouse.
++static void update_cursor() {
++    recompui::apply_mouse_cursor();
+ 
+-        // Lock the cursor if all three conditions are true: mouse aiming is enabled, game input is not disabled, and the game has been started. 
+-        bool cursor_locked = (has_mouse_sensitivity && recompui::config::general::get_mouse_sensitivity() != 0) && !recompinput::game_input_disabled() && ultramodern::is_game_started();
++    bool has_mouse_sensitivity = recompui::config::general::has_mouse_sensitivity_option();
+ 
+-        // Hide the cursor based on its enable state, but override visibility to false if the cursor is locked.
+-        bool cursor_visible = recompui::get_cursor_visible();
+-        if (game_mouse_callback != nullptr && !recompinput::game_input_disabled() && ultramodern::is_game_started()) {
+-            switch (game_mouse_callback()) {
+-                case recompinput::GameMouse::Captured:
+-                    cursor_locked = true;
+-                    break;
+-                case recompinput::GameMouse::Hidden:
+-                    cursor_visible = false;
+-                    break;
+-                default:
+-                    break;
+-            }
++    // Lock the cursor if all three conditions are true: mouse aiming is enabled, game input is not disabled, and the game has been started. 
++    bool cursor_locked = (has_mouse_sensitivity && recompui::config::general::get_mouse_sensitivity() != 0) && !recompinput::game_input_disabled() && ultramodern::is_game_started();
++
++    // Hide the cursor based on its enable state, but override visibility to false if the cursor is locked.
++    bool cursor_visible = recompui::get_cursor_visible();
++    if (game_mouse_callback != nullptr && !recompinput::game_input_disabled() && ultramodern::is_game_started()) {
++        switch (game_mouse_callback()) {
++            case recompinput::GameMouse::Captured:
++                cursor_locked = true;
++                break;
++            case recompinput::GameMouse::Hidden:
++                cursor_visible = false;
++                break;
++            default:
++                break;
+         }
+-        if (cursor_locked) {
+-            cursor_visible = false;
++    }
++    // Let go of it with the window in the background, which also has it taken anew on coming back.
++    if (SDL_GetKeyboardFocus() == nullptr) {
++        cursor_locked = false;
++    }
++    if (cursor_locked) {
++        cursor_visible = false;
++    }
++
++#if !defined(__ANDROID__)
++    // A cursor that moves over the screen while it's held, with no motion from the mouse: the system has
++    // dropped the hold without SDL knowing. Take it again.
++    static int last_x = 0, last_y = 0, moved = 0, times = 0;
++    int x = 0, y = 0;
++    SDL_GetGlobalMouseState(&x, &y);
++    if (!cursor_locked || !SDL_GetRelativeMouseMode() || mouse_motion_seen) {
++        moved = times = 0;
++    }
++    else if (x != last_x || y != last_y) {
++        moved += std::abs(x - last_x) + std::abs(y - last_y);
++        if (++times >= 3 && moved >= 32) {
++            printf("The mouse was no longer held by the window, taking it again\n");
++            SDL_SetRelativeMouseMode(SDL_FALSE);
++            moved = times = 0;
+         }
++    }
++    last_x = x;
++    last_y = y;
++    mouse_motion_seen = false;
++#endif
++
++    SDL_ShowCursor(cursor_visible ? SDL_ENABLE : SDL_DISABLE);
++    SDL_SetRelativeMouseMode(cursor_locked ? SDL_TRUE : SDL_FALSE);
++}
+ 
+-        SDL_ShowCursor(cursor_visible ? SDL_ENABLE : SDL_DISABLE);
+-        SDL_SetRelativeMouseMode(cursor_locked ? SDL_TRUE : SDL_FALSE);
++void handle_events() {
++    SDL_Event cur_event;
++    static bool started = false;
++    static bool exited = false;
++    while (SDL_PollEvent(&cur_event) && !exited) {
++        if (cur_event.type == SDL_MOUSEMOTION) {
++            mouse_motion_seen = true;
++        }
++        exited = sdl_event_filter(nullptr, &cur_event);
++    }
++    // Every time, not only after an event: a cursor outside the window sends none.
++    if (!exited) {
++        update_cursor();
+     }
+ 
+     binding::stop_skipping_events();
+diff --git a/recompui/include/recompui/recompui.h b/recompui/include/recompui/recompui.h
+index 40bfea5..662ec9b 100644
+--- a/recompui/include/recompui/recompui.h
++++ b/recompui/include/recompui/recompui.h
+@@ -121,6 +121,8 @@ namespace recompui {
+     void open_restart_game_prompt();
+     bool get_cursor_visible();
+     void set_cursor_visible(bool visible);
++    // Gives the cursor the shape the menus last asked for. Only from the thread that made the window.
++    void apply_mouse_cursor();
+     void update_supported_options();
+ 
+     bool get_cont_active(void);
+diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
+index 12dc538..9c4d28c 100644
+--- a/recompui/src/base/ui_state.cpp
++++ b/recompui/src/base/ui_state.cpp
+@@ -259,6 +259,46 @@ struct ContextDetails {
+     Rml::ElementDocument* document;
+ };
+ 
++// The menus run on the render thread, but the cursor belongs to the window's: its shape is only noted
++// here, and apply_mouse_cursor sets it there. Setting it from here could bring the cursor back just as
++// the game hides it.
++static std::mutex mouse_cursor_mutex;
++static std::string mouse_cursor_name;
++static bool mouse_cursor_changed = false;
++
++class MenuSystemInterface : public SystemInterface_SDL {
++public:
++    void SetMouseCursor(const Rml::String& cursor_name) override {
++        std::lock_guard lock{ mouse_cursor_mutex };
++        mouse_cursor_changed |= mouse_cursor_name != cursor_name;
++        mouse_cursor_name = cursor_name;
++    }
++};
++
++void recompui::apply_mouse_cursor() {
++    SDL_SystemCursor shape = SDL_SYSTEM_CURSOR_ARROW;
++    {
++        std::lock_guard lock{ mouse_cursor_mutex };
++        if (!mouse_cursor_changed) {
++            return;
++        }
++        mouse_cursor_changed = false;
++        if (mouse_cursor_name == "pointer") shape = SDL_SYSTEM_CURSOR_HAND;
++        else if (mouse_cursor_name == "move" || mouse_cursor_name.starts_with("rmlui-scroll")) shape = SDL_SYSTEM_CURSOR_SIZEALL;
++        else if (mouse_cursor_name == "resize") shape = SDL_SYSTEM_CURSOR_SIZENWSE;
++        else if (mouse_cursor_name == "cross") shape = SDL_SYSTEM_CURSOR_CROSSHAIR;
++        else if (mouse_cursor_name == "text") shape = SDL_SYSTEM_CURSOR_IBEAM;
++        else if (mouse_cursor_name == "unavailable") shape = SDL_SYSTEM_CURSOR_NO;
++    }
++    static SDL_Cursor* cursors[SDL_NUM_SYSTEM_CURSORS] = {};
++    if (cursors[shape] == nullptr) {
++        cursors[shape] = SDL_CreateSystemCursor(shape);
++    }
++    if (cursors[shape] != nullptr) {
++        SDL_SetCursor(cursors[shape]);
++    }
++}
++
+ class UIState {
+     bool mouse_is_active_changed = false;
+     std::vector<ContextDetails> shown_contexts{};
+@@ -281,7 +321,7 @@ public:
+ 
+     UIState(SDL_Window* window, plume::RenderInterface* interface, plume::RenderDevice* device) {
+ 
+-        system_interface = std::make_unique<SystemInterface_SDL>();
++        system_interface = std::make_unique<MenuSystemInterface>();
+         system_interface->SetWindow(window);
+         render_interface.init(interface, device);
+ 
