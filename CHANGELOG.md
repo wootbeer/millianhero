@@ -146,6 +146,8 @@
 ### Fixed
 - Big dark strips no longer spin across the picture in the underwater stages with a player color other than white.
   Gloves and boots now get the player's color with every vehicle too, and the vehicles keep their own.
+- Above the original framerate, the large fans in Baruda's stage rushed round by an extra quarter turn about twice a
+  second. They now turn evenly.
 - Free Camera did nothing in Spiral Tower.
 - Free Camera's mouse no longer stops working, with the pointer left visible, after closing the menu or coming back
   from another window.

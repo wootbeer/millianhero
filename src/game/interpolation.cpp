@@ -13,6 +13,10 @@
 // Bomberman's mouth, and an explosion's ring is hidden by making it tiny once it's at its largest. In
 // between they'd have been seen on their way there, so those parts aren't interpolated (lib-patches/rt64/0050).
 //
+// A fan's animation is only part of a full turn, as its blades are all alike: it starts over with, say, 90
+// degrees too many, which shows nothing by itself but has the blades rush round in between. Those parts are
+// turned back by as much from there on, which looks the same and goes on evenly.
+//
 // Conveyor belts, rivers and waterfalls are a series of pictures, each the one before moved a little.
 // RT64 gets the picture before with each, to move the texture in between too (lib-patches/rt64/0043).
 //
@@ -64,6 +68,14 @@ namespace {
     constexpr double kShrink = 0.25;
     constexpr double kHidden = 0.05; // the size
 
+    // A part spins if it has turned the same way by as much an update (within this, degrees) in the last pictures.
+    constexpr double kSpinEven = 0.6;
+    constexpr double kSpinLeast = 1.0;
+    constexpr double kSpinAxis = 0.999; // cosine
+    constexpr int kSpinPictures = 2;
+    constexpr int kMostUpdates = 3; // in a picture
+    constexpr double kDegrees = 57.29577951308232;
+
     constexpr uint32_t kCameraId = 0x424D0001;
     constexpr uint32_t kObjectId = 0x43000000;
     constexpr uint32_t kPlayer2Id = 0x44000000;
@@ -92,16 +104,26 @@ namespace {
         double moved;
         double shrunk; // its size, by the size it had before
         uint32_t address;
+        bool has_turn;       // the following, all without its size
+        double turn[3][3];   // its axes in the world
+        double spin_axis[3]; // in its own axes
+        double spin;         // since the picture before, degrees
+        double step;         // in one update of the game, of which a picture can have several
+        int even;            // pictures it has spun evenly for
+        bool turned_back;
+        double back[3][3];   // what it's turned back by, in its own axes
     };
     struct ModelState {
         uint32_t model = 0;
         int picture = 0;
+        bool restarted = false;
         std::vector<Part> parts;
     };
     ModelState model_states[2][kObjectCount][4];
     std::vector<Part> new_parts;
     uint32_t drawn_model = 0;
     gpr drawn_from = 0;
+    bool drawn_restarted = false; // its animation's time started over, which can be a picture ahead of what's drawn
 
     struct TextureState {
         uint32_t series;
@@ -223,6 +245,148 @@ namespace {
         out[2] = a[0] * b[1] - a[1] * b[0];
     }
 
+    void multiply(const double a[3][3], const double b[3][3], double out[3][3]) {
+        double result[3][3];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                result[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+            }
+        }
+        std::memcpy(out, result, sizeof(result));
+    }
+
+    // The turn about the axis that takes row vectors round by the angle, the one spin_between finds.
+    void rotation(const double* axis, double degrees, double out[3][3]) {
+        const double c = std::cos(degrees / kDegrees), s = std::sin(degrees / kDegrees), t = 1.0 - c;
+        const double x = axis[0], y = axis[1], z = axis[2];
+        const double result[3][3] = {
+            { t * x * x + c, t * x * y + s * z, t * x * z - s * y },
+            { t * x * y - s * z, t * y * y + c, t * y * z + s * x },
+            { t * x * z + s * y, t * y * z - s * x, t * z * z + c },
+        };
+        std::memcpy(out, result, sizeof(result));
+    }
+
+    // How a part has turned, in its own axes: now = rotation(axis, degrees) * before.
+    double spin_between(const double before[3][3], const double now[3][3], double* axis) {
+        double m[3][3];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                m[i][j] = dot(now[i], before[j]);
+            }
+        }
+        axis[0] = m[1][2] - m[2][1];
+        axis[1] = m[2][0] - m[0][2];
+        axis[2] = m[0][1] - m[1][0];
+        const double twice_sine = std::sqrt(dot(axis, axis));
+        const double degrees = std::atan2(twice_sine, m[0][0] + m[1][1] + m[2][2] - 1.0) * kDegrees;
+        if (twice_sine < 1e-4) {
+            axis[0] = axis[1] = axis[2] = 0.0;
+            return degrees;
+        }
+        for (int i = 0; i < 3; i++) {
+            axis[i] /= twice_sine;
+        }
+        return degrees;
+    }
+
+    // Whether the angle is a full turn's half, third, quarter, fifth, sixth or eighth, or several of them: then `nearest` is that one.
+    bool is_even_share(double degrees, double& nearest) {
+        for (const int shares : { 2, 3, 4, 5, 6, 8 }) {
+            const double share = 360.0 / shares;
+            const double count = std::round(degrees / share);
+            if (count != 0.0 && std::fabs(degrees - count * share) < kSpinEven) {
+                nearest = count * share;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // How many of these steps make up the turn, 0 if none do.
+    int steps_in(double degrees, double step) {
+        for (int count = 1; count <= kMostUpdates; count++) {
+            if (std::fabs(degrees - count * step) < kSpinEven) {
+                return count;
+            }
+        }
+        return 0;
+    }
+
+    // Has a part that spins go on evenly as its animation starts over, by turning its matrix back.
+    void even_spin(uint8_t* rdram, Part& now, const Part& before, bool restarted) {
+        if (!now.has_turn || !before.has_turn) {
+            return;
+        }
+        double game[3][3]; // as the game has it
+        std::memcpy(game, now.turn, sizeof(game));
+        now.turned_back = before.turned_back;
+        if (now.turned_back) {
+            std::memcpy(now.back, before.back, sizeof(now.back));
+            multiply(now.back, game, now.turn);
+        }
+
+        now.spin = spin_between(before.turn, now.turn, now.spin_axis);
+        if (restarted && before.even >= kSpinPictures) {
+            // Half a turn has no side it went, and more than that goes round the other.
+            const double along = dot(now.spin_axis, before.spin_axis);
+            const double turned = along < 0.0 ? -now.spin : now.spin;
+            double extra = 0.0;
+            bool has_extra = false;
+            if ((std::fabs(along) > kSpinAxis || now.spin > 180.0 - kSpinEven) && steps_in(turned, before.step) == 0) {
+                for (int count = 1; count <= kMostUpdates && !has_extra; count++) {
+                    has_extra = is_even_share(turned - count * before.step, extra);
+                }
+            }
+            if (has_extra) {
+                double back[3][3];
+                rotation(before.spin_axis, -extra, back);
+                if (now.turned_back) {
+                    multiply(back, now.back, now.back);
+                }
+                else {
+                    std::memcpy(now.back, back, sizeof(back));
+                }
+                // All the way round it's as the game has it again.
+                now.turned_back = now.back[0][0] + now.back[1][1] + now.back[2][2] < 2.999;
+                if (now.turned_back) {
+                    multiply(now.back, game, now.turn);
+                }
+                else {
+                    std::memcpy(now.turn, game, sizeof(game));
+                }
+                now.spin = spin_between(before.turn, now.turn, now.spin_axis);
+            }
+        }
+        now.step = now.spin;
+        now.even = 0;
+        if (now.spin > kSpinLeast && before.step > kSpinLeast && dot(now.spin_axis, before.spin_axis) > kSpinAxis) {
+            if (steps_in(now.spin, before.step) != 0) {
+                now.step = before.step;
+                now.even = std::min(before.even + 1, kSpinPictures);
+            }
+            else if (steps_in(before.step, now.spin) != 0) { // what it was seen to turn so far was several
+                now.even = before.even;
+            }
+        }
+
+        if (now.turned_back) {
+            const gpr matrix = kseg0(0x80000000 | (now.address & 0x7FFFFF));
+            double rows[3][3];
+            for (int i = 0; i < 9; i++) {
+                const int at = i / 3 * 4 + i % 3;
+                rows[i / 3][i % 3] = MEM_H(at * 2, matrix) + MEM_HU(32 + at * 2, matrix) / 65536.0;
+            }
+            multiply(now.back, rows, rows);
+            for (int i = 0; i < 9; i++) {
+                const int at = i / 3 * 4 + i % 3;
+                const int32_t fixed = (int32_t)std::lround(rows[i / 3][i % 3] * 65536.0);
+                MEM_H(at * 2, matrix) = (int16_t)(fixed >> 16);
+                MEM_H(32 + at * 2, matrix) = (int16_t)(fixed & 0xFFFF);
+            }
+        }
+    }
+
     // Finds the parts that jumped since the last picture sent among what's drawn from drawn_from on.
     void skip_jumped_parts(uint8_t* rdram, List& list) {
         const int picture = bmh_next_sent_picture();
@@ -246,6 +410,15 @@ namespace {
                     value(14) * last_camera.look[i] + last_camera.eye[i];
             }
             now.shrunk = 1.0;
+            // Its axes in the world, if it's as large along each.
+            now.has_turn = now.size > kHidden;
+            for (int row = 0; row < 3 && now.has_turn; row++) {
+                for (int i = 0; i < 3; i++) {
+                    now.turn[row][i] = (value(row * 4) * last_camera.right[i] + value(row * 4 + 1) * last_camera.up[i] +
+                        value(row * 4 + 2) * last_camera.look[i]) / now.size;
+                }
+                now.has_turn = std::fabs(dot(now.turn[row], now.turn[row]) - 1.0) < 0.01;
+            }
             new_parts.push_back(now);
         }
 
@@ -265,6 +438,7 @@ namespace {
                 }
                 now.moved = std::sqrt(distance);
                 now.shrunk = now.size / std::max(before.size, 1e-6);
+                even_spin(rdram, now, before, drawn_restarted || state.restarted);
                 if (jumps(now, before)) {
                     jumped++;
                     far += now.moved > kModelJump ? 1 : 0;
@@ -289,6 +463,7 @@ namespace {
         }
         state.model = drawn_model;
         state.picture = picture;
+        state.restarted = drawn_restarted;
         state.parts.swap(new_parts);
     }
 
@@ -379,10 +554,12 @@ extern "C" void bmh_object_begin(uint8_t* rdram, uint32_t at, uint32_t model) {
         const uint32_t address = kObjects + object * kObjectSize;
         const int index = MEM_H(kObjectModels + part * 2, kseg0(address));
         bool jumped = false;
+        drawn_restarted = false;
         if (index >= 0 && index < (int)kModelCount) {
             const float time = to_float((uint32_t)MEM_W(kModelTime, kseg0(kModels + index * kModelSize)));
             jumped = time < model_times[index];
             model_times[index] = time;
+            drawn_restarted = jumped;
         }
         const int kind = MEM_H(kObjectKind, kseg0(address));
         if (!jumped || (kind != kExplosion && kind != kGoalArrows)) {
