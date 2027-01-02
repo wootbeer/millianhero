@@ -38,7 +38,7 @@ namespace {
         uint32_t entries;   // a pointer to the level's objects: 16 bytes each, kind and place (s16) first
         uint32_t near2;     // s32: how near the game makes them, squared
         uint32_t kinds;     // 96 bytes for each kind; +20 and +24 the functions that make and update one
-        uint32_t far_plane; // f32: where the level's fog ends
+        uint32_t far_plane; // f32: how far the level is drawn
         uint32_t current;   // s32: the object being run
         uint32_t play_sound; // a function
         uint32_t heap_end;  // a pointer: how much of the models' memory is used
@@ -49,6 +49,7 @@ namespace {
 
     // The same in every version.
     constexpr uint32_t kAt = 0x8016E140;          // f32[3]: the point the camera looks at
+    constexpr uint32_t kEye = 0x8016E14C;         // f32[3]: the camera's place
     constexpr uint32_t kObjects = 0x80154150;
     constexpr uint32_t kObjectSize = 0x150;
     constexpr uint32_t kObjectState = 0xA4;       // s16: 0 for a free place
@@ -238,8 +239,14 @@ extern "C" void bmh_objects_far(uint8_t* rdram, void* context) {
         return;
     }
 
-    // Twice as far, or to where the level's fog ends.
-    const float far_plane = bmh_far_plane(read_float(rdram, at->far_plane));
+    // Twice as far, or as far as the level's fog lets one see: the objects have none, and would hang there
+    // bright where the terrain is gone. That's from the camera, and these distances are from what it looks at.
+    float ahead = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        const float d = read_float(rdram, kAt + i * 4) - read_float(rdram, kEye + i * 4);
+        ahead += d * d;
+    }
+    const float far_plane = std::max(bmh_fog_reach(rdram) - std::sqrt(ahead), std::sqrt(near2));
     const float far = distance == 1 ? std::min(std::sqrt(near2) * 2, far_plane) : far_plane;
     struct Candidate {
         float distance2;

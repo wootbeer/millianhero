@@ -10,12 +10,15 @@
 // nearest, in case there are too many.
 //
 // Terrain Draw Distance (Graphics tab) moves that far plane back in the levels
-// where it's close. The fog goes with it: the N64 sets fog by depth, which is
-// counted up to the far plane. The game's own value stays as it is in memory.
+// where it's close, and the fog with it. The N64 sets fog by depth, and most of
+// depth's range lies close to the camera wherever the far plane is, so the fog's
+// factors are worked out anew to have it as thick at the new distance as it was
+// at the old one. The game's own values stay as they are in memory.
 //
 // Hooks (bmh.*.toml): bmh_terrain_pick at the start of the function that lists
 // the blocks to draw, instead of the rest of it; bmh_far_plane as the scene's
-// draw reads the far plane for the camera. The list is the same at any window
+// draw reads the far plane for the camera; bmh_terrain_fog as the terrain's fog
+// factors are put in the display list. The list is the same at any window
 // size, so netplay's PCs agree.
 #include <algorithm>
 #include <cmath>
@@ -43,14 +46,18 @@ namespace {
         uint32_t blocks;                    // a pointer to 16 bytes for each
         uint32_t origin_x, origin_y, origin_z; // s16
         uint32_t far_plane;                 // f32
+        uint32_t fog;                       // u8: 0 for none
+        uint32_t fog_start, fog_end;        // s16: in depth, of 1000
     };
     constexpr Addresses kUs = { // Europe too
         0x801777F0, 0x80177910, 0x80177914, 0x80177918, 0x80177928, 0x8017794C,
         0x80177788, 0x80177798, 0x801777A8, 0x801779C8,
+        0x8017792C, 0x80177944, 0x80177948,
     };
     constexpr Addresses kJp = {
         0x801777B8, 0x801778F4, 0x801778F8, 0x801778FC, 0x80177908, 0x8017793C,
         0x801777B0, 0x801778B8, 0x801778C0, 0x801779E0,
+        0x8017790A, 0x8017792C, 0x80177934,
     };
 
     gpr kseg0(uint32_t address) {
@@ -63,6 +70,37 @@ namespace {
         std::memcpy(&value, &bits, sizeof(value));
         return value;
     }
+
+    const Addresses& addresses() {
+        return bmh::running_version() == bmh::Version::JP ? kJp : kUs;
+    }
+
+    // The screen's depth, -1 to 1, is base - scale / distance.
+    struct Depth {
+        float base, scale;
+        explicit Depth(float far_plane) {
+            constexpr float near_plane = 100.0f; // every level's
+            base = (far_plane + near_plane) / (far_plane - near_plane);
+            scale = 2.0f * far_plane * near_plane / (far_plane - near_plane);
+        }
+    };
+
+    // Fog is depth * multiplier + offset, from 0 to 255: at this distance as much as it was at the same
+    // part of the way to the level's own far plane.
+    struct Fog {
+        float multiplier, offset;
+        Fog(float own_multiplier, float own_offset, float level, float moved)
+            : multiplier(own_multiplier), offset(own_offset) {
+            if (moved > level) {
+                const Depth from(level), to(moved);
+                // What the N64's numbers hold.
+                multiplier = std::min(own_multiplier * from.scale * (moved / level) / to.scale, 32000.0f);
+                // The same where it's half thick, which also holds when the multiplier had to be less.
+                const float half = from.scale / (from.base - (127.5f - own_offset) / own_multiplier) * (moved / level);
+                offset = 127.5f - multiplier * (to.base - to.scale / half);
+            }
+        }
+    };
 }
 
 extern "C" float bmh_far_plane(float level) {
@@ -74,11 +112,40 @@ extern "C" float bmh_far_plane(float level) {
     return distance == 1 ? std::min(level * 2.0f, open) : open;
 }
 
+// Both factors, s16 each, as in the display list.
+extern "C" int32_t bmh_terrain_fog(uint8_t* rdram, int32_t factors) {
+    const float level = read_float(rdram, addresses().far_plane);
+    const float moved = bmh_far_plane(level);
+    const float multiplier = (int16_t)(factors >> 16), offset = (int16_t)factors;
+    if (!(moved > level) || multiplier <= 0.0f) {
+        return factors;
+    }
+    const Fog fog(multiplier, offset, level, moved);
+    const int32_t m = (int32_t)std::lround(fog.multiplier);
+    const int32_t o = (int32_t)std::clamp(std::lround(fog.offset), -32768l, 32767l);
+    return (int32_t)((uint32_t)m << 16 | ((uint32_t)o & 0xFFFF));
+}
+
+// How far from the camera the terrain can still be told from its fog: to where that is two thirds thick.
+extern "C" float bmh_fog_reach(uint8_t* rdram) {
+    const Addresses& at = addresses();
+    const float level = read_float(rdram, at.far_plane);
+    const float moved = bmh_far_plane(level);
+    const float start = MEM_H(0, kseg0(at.fog_start)), end = MEM_H(0, kseg0(at.fog_end));
+    if (MEM_BU(0, kseg0(at.fog)) == 0 || !(end > start) || !(level > 0.0f)) {
+        return moved;
+    }
+    const Fog fog(128000.0f / (end - start), (500.0f - start) * 256.0f / (end - start), level, moved);
+    const Depth depth(moved);
+    const float left = depth.base - (170.0f - fog.offset) / fog.multiplier;
+    return left > depth.scale / moved ? depth.scale / left : moved;
+}
+
 // The block the camera looks at in a0 to a2; how many more to its left in a3,
 // then to its right, below, above, in front (-z) and behind on the stack.
 extern "C" int bmh_terrain_pick(uint8_t* rdram, void* context) {
     const recomp_context* ctx = static_cast<const recomp_context*>(context);
-    const Addresses& at = bmh::running_version() == bmh::Version::JP ? kJp : kUs;
+    const Addresses& at = addresses();
 
     const int middle[3] = { (int32_t)ctx->r4, (int32_t)ctx->r5, (int32_t)ctx->r6 };
     int low[3], high[3];
@@ -146,8 +213,9 @@ extern "C" int bmh_terrain_pick(uint8_t* rdram, void* context) {
             const gpr block = kseg0(blocks + i * 16);
             all += one_model ? MEM_BU(0, block) != 0xFF : (MEM_BU(1, block) & MEM_BU(2, block) & MEM_BU(3, block)) != 0xFF;
         }
-        printf("[BMH TERRAIN] blocks %d of %d in sight, %d drawn; %d by %d by %d, models %d, far %.0f\n", (int)picked.size(), all,
-            std::min((int)picked.size(), kMostBlocks), count[0], count[1], count[2], one_model ? 1 : 3, farthest);
+        printf("[BMH TERRAIN] blocks %d of %d in sight, %d drawn; %d by %d by %d, models %d, far %.0f, fog %d from %d to %d, seen to %.0f\n", (int)picked.size(), all,
+            std::min((int)picked.size(), kMostBlocks), count[0], count[1], count[2], one_model ? 1 : 3, farthest,
+            MEM_BU(0, kseg0(at.fog)), MEM_H(0, kseg0(at.fog_start)), MEM_H(0, kseg0(at.fog_end)), bmh_fog_reach(rdram));
         fflush(stdout);
     }
     for (int i = 0; i < kMostBlocks; i++) {

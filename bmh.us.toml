@@ -282,6 +282,16 @@ func = "us_func_800821E0"
 before_vram = 0x8008228C
 text = "ctx->f6.fl = bmh_far_plane(ctx->f6.fl); // bmh: how far the camera sees"
 
+[[patches.hook]]
+func = "us_func_800183E8"
+before_vram = 0x80018630
+text = "ctx->r11 = bmh_terrain_fog(rdram, (int32_t)ctx->r11); // bmh: the fog goes with it"
+
+[[patches.hook]]
+func = "us_func_80018794"
+before_vram = 0x800189DC
+text = "ctx->r12 = bmh_terrain_fog(rdram, (int32_t)ctx->r12); // bmh: the fog goes with it"
+
 # Field of View: the angle guPerspective gets for the scene, just before the call.
 [[patches.hook]]
 func = "us_func_800821E0"
